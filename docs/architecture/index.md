@@ -1,5 +1,9 @@
 # Architecture and interfaces
 
+- [Handoff manifest foundation](handoff-manifests.md): pure internal draft-v1
+  validation and affected-path review; no handoff CLI, transport or filesystem apply.
+- [Explicit local source capture](handoff-capture.md): Linux selected-file metadata/
+  hash capture and a gated Darwin candidate; public Mac capture awaits native review.
 - [Reviewed worktree lifecycle contract](worktree-checkpoint.md): strict discovery,
   inventory, saved-plan CLI/JSON apply, explicit attempt IDs, bounds and examples.
 - [Ownership and receipt kernel](worktree-ownership.md): internal durable metadata,

@@ -39,7 +39,8 @@ history cannot be bypassed by omitting a host or using force. Previews reserve n
 See the [lifecycle contract and examples](docs/architecture/worktree-checkpoint.md)
 and [documentation index](docs/index.md). Existing private-file commands retain
 their apply-by-default behavior. ARC-0047 is not declared complete; native macOS,
-minimum Go 1.23 and installed acceptance are not qualified.
+the historical Go 1.23 target and installed acceptance are not qualified. This
+feature branch now requires Go 1.26+ to build; native capture qualification is separate.
 
 The goal is disposable source checkouts without repeated copying of private
 configuration. Application startup, authentication, dependency installation, and
@@ -48,7 +49,7 @@ runtime selection remain application-owned. Yggdrasil does not start services.
 ## Requirements and installation
 
 - macOS or Linux; Windows is not supported.
-- Go 1.23+.
+- Go 1.26+ to build from source; a prebuilt binary does not require Go installed.
 - Git 2.31+ on `PATH` (discovery uses `--path-format=absolute`).
 - Make for the build/install targets below.
 
