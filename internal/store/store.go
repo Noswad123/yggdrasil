@@ -36,6 +36,8 @@ import (
 
 type Manager struct {
 	worktree, common, root, dataRoot string
+	guard                            *guardBudget
+	guardAdmin, guardSourceIdentity  string
 }
 
 type FileStatus struct {
@@ -148,6 +150,9 @@ func (m *Manager) git(input []byte, args ...string) ([]byte, error) {
 	// Unicode normalization. Do not let macOS Git precompose path arguments
 	// when looking up those same raw names in historical trees.
 	base := []string{"-c", "core.precomposeunicode=false", "--git-dir=" + filepath.Join(m.private(), ".git"), "--work-tree=" + m.private()}
+	if m.guard != nil {
+		return m.guard.gitRun(m.private(), input, append(base, args...)...)
+	}
 	return gitRun(m.private(), input, append(base, args...)...)
 }
 
@@ -155,6 +160,10 @@ func (m *Manager) git(input []byte, args ...string) ([]byte, error) {
 // config has core.worktree/core.bare settings intended for a different tree.
 func (m *Manager) sourceGit(args ...string) ([]byte, error) {
 	base := []string{"-c", "core.bare=false", "--work-tree=" + m.worktree}
+	if m.guard != nil {
+		base = append(base, "--git-dir="+m.guardAdmin)
+		return m.guard.gitRun(m.worktree, nil, append(base, args...)...)
+	}
 	return gitRun(m.worktree, nil, append(base, args...)...)
 }
 
@@ -308,6 +317,10 @@ func (m *Manager) lock() (func(), error) {
 }
 
 func (m *Manager) load() (configuration, error) {
+	if m.guard != nil {
+		_, c, err := m.guard.inspect(m)
+		return c, err
+	}
 	var c configuration
 	p := filepath.Join(m.root, "config.json")
 	if err := regular(p); err != nil {
@@ -494,12 +507,17 @@ func (m *Manager) Init() error {
 // it or consulting nested repository config. The caller checks ancestors first
 // so even a symlinked .git marker is inspected with Lstat, never followed.
 func (m *Manager) nestedBoundary(p string) error {
-	if err := checkPath(m.source(p), true, true); err != nil {
+	if err := m.checkedPath(m.source(p), true, true); err != nil {
 		return err
 	}
 	parent := m.worktree
 	components := strings.Split(p, "/")
 	for _, c := range components[:len(components)-1] {
+		if m.guard != nil {
+			if err := m.guard.spend(1); err != nil {
+				return err
+			}
+		}
 		parent = filepath.Join(parent, c)
 		if _, err := os.Lstat(filepath.Join(parent, ".git")); err == nil {
 			return errors.New("path crosses a nested Git repository boundary")
@@ -608,10 +626,17 @@ func (m *Manager) tracked(p string) (bool, error) {
 	// root-relative names and inspect ancestors too. Listing all entries is
 	// deliberate: literal pathspecs omit filesystem-equivalent case aliases.
 	owned := func(b []byte) (bool, error) {
-		for _, name := range bytes.Split(b, []byte{0}) {
+		for len(b) > 0 {
+			name, rest, _ := bytes.Cut(b, []byte{0})
+			b = rest
+			if m.guard != nil {
+				if err := m.guard.spend(1); err != nil {
+					return false, err
+				}
+			}
 			q := string(name)
 			if q != "" {
-				related, err := relatedPaths(m.worktree, p, q)
+				related, err := m.relatedPaths(m.worktree, p, q)
 				if err != nil {
 					return false, err
 				}
@@ -960,10 +985,13 @@ func (m *Manager) attachCheck(c configuration, p string) error {
 	if tracked {
 		return errors.New("source path is Git tracked")
 	}
-	if err = validateNode(m.central(p), c.kind(p)); err != nil {
+	if err = m.validatedNode(m.central(p), c.kind(p)); err != nil {
+		if m.guard != nil {
+			return err
+		}
 		return errors.New("central mapping missing or unsafe")
 	}
-	if err = checkPath(m.source(p), true, true); err != nil {
+	if err = m.checkedPath(m.source(p), true, true); err != nil {
 		return err
 	}
 	if _, err = os.Lstat(m.source(p)); os.IsNotExist(err) {
@@ -1029,7 +1057,7 @@ func (m *Manager) attachPlan(c configuration) ([]FileStatus, error) {
 		// A selected worktree can have different case/normalization behavior
 		// from the store and from the tree that originally imported the roots.
 		for _, q := range c.Paths[:i] {
-			related, err := relatedPaths(m.worktree, p, q)
+			related, err := m.relatedPaths(m.worktree, p, q)
 			if err != nil {
 				return nil, err
 			}

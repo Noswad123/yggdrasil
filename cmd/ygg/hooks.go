@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"yggdrasil/internal/hookbridge"
+
 	"yggdrasil/internal/store"
 )
 
@@ -117,6 +119,12 @@ func runHooks(args []string, dir, dataRoot string, stdout, stderr io.Writer) int
 // runPostCheckout is the narrow, silent-on-success entry point used by the
 // generated hook. It never turns Yggdrasil attachment errors into Git failures.
 func runPostCheckout(args []string, dir, dataRoot string, stderr io.Writer) int {
+	if _, present := os.LookupEnv(hookbridge.EnvKey); present {
+		if validateHookDeferral(args, dir, dataRoot) != nil {
+			fmt.Fprintln(stderr, "ygg: controlled hook handling refused; no automatic attachment attempted")
+		}
+		return 0 // Presence is irreversible: never construct the legacy manager.
+	}
 	warn := func(err error) int {
 		fmt.Fprintf(stderr, "ygg: warning: automatic attachment failed: %v; run ygg attach in this worktree to inspect\n", err)
 		return 0

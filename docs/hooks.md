@@ -14,6 +14,12 @@ dependency installs, or additional hooks. Sharing is immediate through the
 links, but edit history still requires manual snapshots; a history watcher is
 roadmap work.
 
+New installations write a **V2 manifest and wrapper**. Intact V1 installations
+remain supported by status and uninstall; installing again does not implicitly
+upgrade them. V2 requires explicit uninstall/reinstall after reviewing the
+installation and preserved original hook. No installation or user-store change
+is performed by this documentation update.
+
 ## API / Interfaces
 
 ```text
@@ -54,17 +60,34 @@ silently treating a modified or partial installation as healthy.
    manifest. It does not attach the current or other existing worktrees.
 2. Git invokes `post-checkout` after normal `git worktree add` and branch
    `git switch`/`git checkout`. The wrapper first runs any preserved executable
-   ordinary hook with the same arguments, working directory, and environment.
+   ordinary hook with the same arguments, working directory, environment, and stdin.
    A non-executable original remains inactive.
 3. When the third hook argument is `1`, the wrapper calls the pinned binary with
    the pinned data-root parent and expected common-directory identity. File
    checkout events (`0`) do not attempt attachment; `git worktree add --no-checkout`
    does not invoke the hook.
-4. The handler validates identity and calls the normal `Attach` engine. It locks
+4. With `YGGDRASIL_LIFECYCLE_ATTACHMENT_V1` **absent**, the handler validates
+   identity and calls the unchanged normal `Attach` engine. It locks
    and validates the store, preflights all mappings, updates local excludes, and
    creates missing links. Correct links remain unchanged. It makes no snapshots.
 5. Automatic attachment failures warn without making checkout fail. The wrapper
    still returns the preserved original hook's exit status, including failures.
+
+For controlled internal creation, presence of
+`YGGDRASIL_LIFECYCLE_ATTACHMENT_V1` selects defer-only handling, **never legacy
+attachment**, even for an empty, malformed, expired, or foreign value. The V2
+wrapper calls the literal pinned `hook-bridge defer ... < /dev/null`; only that
+bridge call loses stdin. The original still runs first and determines the wrapper
+exit status. The old `hook-post-checkout` handler also intercepts presence before
+constructing a private manager. The bridge validates bounded context and Git
+identity metadata, then does nothing to private data; the parent alone performs
+guarded attachment after known Git success.
+
+The [managed defer bridge contract](architecture/worktree-attachment.md#managed-defer-bridge)
+defines qualification, protocol bounds, and rollout limits. It is implemented for
+the internal coordinator, not public apply qualification, full ticket completion,
+native macOS qualification, or installed acceptance. Ordinary Git behavior with the
+environment key absent is unchanged.
 
 ## Edge Cases
 
@@ -152,6 +175,7 @@ documentation change.
 
 - [README](../README.md): installation, mapping workflow, and general safety limits.
 - [`cmd/ygg/hooks.go`](../cmd/ygg/hooks.go): CLI, output, and warning-only handler.
+- [`cmd/ygg/hook_bridge.go`](../cmd/ygg/hook_bridge.go): defer-only handler and capabilities.
 - [`cmd/ygg/main.go`](../cmd/ygg/main.go): global flags and command dispatch.
 - [`internal/store/hooks.go`](../internal/store/hooks.go): wrapper generation,
   ownership checks, pinning, and hook management.

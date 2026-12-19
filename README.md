@@ -10,13 +10,36 @@ untracked regular files or directories into an external private store, links the
 into worktrees at their normal application paths, and keeps local Git-backed snapshots of their contents.
 It does not treat every ignored file as shareable.
 
-**Git retains lifecycle ownership:** use normal Git commands to create, move,
+**Git retains lifecycle ownership:** normal Git commands can create, move,
 remove, and prune worktrees and manage branches. Optional `ygg hooks install`
 enables automatic attachment after normal `git worktree add` and branch
 switch/checkout. Installation is opt-in, not automatic; explicit `ygg attach`
-remains available for existing worktrees and retries. No worktree lifecycle
-wrappers or background history watcher are implemented. Routine edit history
+remains available for existing worktrees and retries. The optional reviewed lifecycle
+workflow below wraps selected Git effects; no background history watcher is enabled. Routine edit history
 requires manual snapshots (imports and restores also create checkpoints).
+
+A separate **reviewed lifecycle workflow** provides `ygg capabilities --json`,
+`worktree list`, directory-only `worktree open`, historical inspection, and strict
+saved-plan CLI/JSON create/remove, hosted open, retry and reconciliation.
+Apply requires the complete reviewed plan and original operation UUID; stage actions
+also require a distinct explicit attempt UUID. Replay returns history, never resumes
+effects or refreshes private consent. Creation can use bounded guarded attachment;
+normal removal requires registered creation lineage and protection/loss checks.
+**No production host adapter or default launch is configured.** Hosted open requires
+qualified creation or registration lineage. Explicit reviewed hosted open can
+[register an existing main, linked or detached checkout](docs/architecture/worktree-registration.md)
+on apply, but only with positive private-store absence; registration is metadata-only,
+not Git creation, attachment consent or deletion authority. A separate remove mode
+supports [provenance-qualified leftover recovery](docs/architecture/worktree-leftover-recovery.md)
+for a still-Git-registered linked checkout with a durable settled-create witness,
+not arbitrary orphan cleanup or destructive reconciliation.
+No-host removal with no known binding accepts operator quiescence, but runtime
+visibility remains unverified: this is not proof of no writers. Known/unknown binding
+history cannot be bypassed by omitting a host or using force. Previews reserve nothing.
+See the [lifecycle contract and examples](docs/architecture/worktree-checkpoint.md)
+and [documentation index](docs/index.md). Existing private-file commands retain
+their apply-by-default behavior. ARC-0047 is not declared complete; native macOS,
+minimum Go 1.23 and installed acceptance are not qualified.
 
 The goal is disposable source checkouts without repeated copying of private
 configuration. Application startup, authentication, dependency installation, and
@@ -136,7 +159,8 @@ do not migrate configuration. Old file snapshots remain restorable. Older binari
 that support only version 1 refuse version 2 stores. Manage mappings through the
 CLI, not manual edits. The implementation uses Go's standard library plus `golang.org/x/text`
 for Unicode-normalization-safe ownership checks. The private Git repository is
-initialized with no remotes or template hooks; Yggdrasil's Git operations disable hooks.
+initialized with no remotes or template hooks; private-store Git operations disable
+hooks. The separate reviewed lifecycle creator preserves configured native hooks.
 
 ## Example usage
 
@@ -290,7 +314,8 @@ non-overlapping subfolders such as `shared/config` and `shared/fixtures` instead
 - Git removal of a worktree does not follow links to delete shared targets.
   However, force-removing a checkout can lose detached regular-file contents;
   inspect health and preserve those copies first. No dedicated move/remove hooks
-  or lifecycle safety wrapper exists.
+  exist for ordinary Git; the optional reviewed lifecycle removal has a narrower,
+  registered-checkout contract and is not a general cleanup wrapper.
 - External storage and local history are **not encryption or backup**, nor access
   isolation: applications and agents can read linked files. Protect the store and
   arrange separate backups. Do not share different environments merely because

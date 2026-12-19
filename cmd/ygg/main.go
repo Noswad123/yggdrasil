@@ -11,6 +11,7 @@ import (
 	"text/tabwriter"
 
 	"yggdrasil/internal/store"
+	"yggdrasil/internal/worktree"
 )
 
 const usage = `Yggdrasil — shared private files with local history
@@ -30,6 +31,10 @@ Commands:
   hooks install [--dry-run]          Enable automatic post-checkout attachment
   hooks status                      Inspect this repository's hook integration
   hooks uninstall [--dry-run]        Remove integration and restore any original hook
+  capabilities --json               Discover implemented lifecycle capabilities
+  worktree list|open|create|remove    Discovery and saved complete-plan create/remove apply
+  worktree operation retry|reconcile Explicit reviewed stage retry or evidence reconciliation
+  worktree api                       One strict JSON request on stdin, one result
 
 Global flags go before the command; command flags go before positional paths.
 Track, attach, and restore apply changes by default; use --dry-run to preview
@@ -38,7 +43,10 @@ Background history is not implemented yet.
 `
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	if handled, code := worktree.RunProcessAnchor(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	os.Exit(runWithInput(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 func defaultDataRoot() (string, error) {
@@ -62,6 +70,10 @@ func flags(name string, stderr io.Writer) *flag.FlagSet {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	return runWithInput(args, strings.NewReader(""), stdout, stderr)
+}
+
+func runWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "ygg: %v\n", err)
 		return 1
@@ -69,6 +81,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	global := flags("ygg", stderr)
 	dir := global.String("C", ".", "source repository directory")
 	dataRoot := global.String("data-root", "", "external private storage root")
+	stateRoot := global.String("state-root", "", "explicit lifecycle metadata root (worktree only)")
 	global.Usage = func() { fmt.Fprint(stderr, usage) }
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -81,6 +94,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	command, commandArgs := global.Arg(0), global.Args()[1:]
+	if command == "hook-bridge" {
+		return runHookBridge(commandArgs, *dir, *dataRoot, stdout, stderr)
+	}
+	if command == "worktree" || command == "capabilities" {
+		return runWorktree(command, commandArgs, *dir, *dataRoot, *stateRoot, stdin, stdout, stderr)
+	}
+	if *stateRoot != "" {
+		return fail(errors.New("--state-root is only supported by worktree commands"))
+	}
 	if command == "hooks" {
 		return runHooks(commandArgs, *dir, *dataRoot, stdout, stderr)
 	}

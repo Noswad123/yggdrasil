@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"yggdrasil/internal/hookbridge"
 )
 
 type HookStatus struct {
@@ -93,10 +95,20 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'
 func (m *Manager) hookScript(h hookManifest) []byte {
 	_, _, backup := m.hookPaths()
 	s := "#!/bin/sh\n# yggdrasil managed post-checkout v1; do not edit\nstatus=0\n"
+	if h.Version == 2 {
+		s = "#!/bin/sh\n# yggdrasil managed post-checkout v2; do not edit\nstatus=0\n"
+	}
 	if h.Original && h.OriginalMode&0111 != 0 {
 		s += "if [ -f " + shellQuote(backup) + " ] && [ ! -L " + shellQuote(backup) + " ] && [ -x " + shellQuote(backup) + " ]; then\n  " + shellQuote(backup) + " \"$@\"\n  status=$?\nelse\n  printf '%s\\n' 'yggdrasil: original hook is missing or unsafe; inspect manually' >&2\nfi\n"
 	}
-	s += "if [ \"${3-}\" = 1 ]; then\n  if [ -f " + shellQuote(h.Executable) + " ] && [ -x " + shellQuote(h.Executable) + " ]; then\n    " + shellQuote(h.Executable) + " --data-root " + shellQuote(h.DataRoot) + " hook-post-checkout --common-dir " + shellQuote(h.Common) + " \"$@\"\n    if [ $? -ne 0 ]; then\n      printf '%s\\n' 'yggdrasil: post-checkout attach failed' >&2\n    fi\n  else\n    printf '%s\\n' 'yggdrasil: pinned hook executable is missing or not executable' >&2\n  fi\nfi\nexit \"$status\"\n"
+	command := shellQuote(h.Executable) + " --data-root " + shellQuote(h.DataRoot)
+	route := command + " hook-post-checkout --common-dir " + shellQuote(h.Common) + " \"$@\"\n"
+	if h.Version == 2 {
+		// Presence, including an empty value, must never fall back to legacy attach.
+		// Only the bridge loses stdin; the original hook above inherits it intact.
+		route = "if [ \"${" + hookbridge.EnvKey + "+x}\" = x ]; then\n      " + command + " hook-bridge defer --common-dir " + shellQuote(h.Common) + " \"$@\" < /dev/null\n    else\n      " + route + "    fi\n"
+	}
+	s += "if [ \"${3-}\" = 1 ]; then\n  if [ -f " + shellQuote(h.Executable) + " ] && [ -x " + shellQuote(h.Executable) + " ]; then\n    " + route + "    if [ $? -ne 0 ]; then\n      printf '%s\\n' 'yggdrasil: post-checkout attach failed' >&2\n    fi\n  else\n    printf '%s\\n' 'yggdrasil: pinned hook executable is missing or not executable' >&2\n  fi\nfi\nexit \"$status\"\n"
 	return []byte(s)
 }
 
@@ -135,7 +147,7 @@ func (m *Manager) inspectHooks() (HookStatus, hookManifest, error) {
 		return s, h, nil
 	}
 	s.State = "modified/partial"
-	if json.Unmarshal(mb, &h) != nil || h.Version != 1 {
+	if json.Unmarshal(mb, &h) != nil || (h.Version != 1 && h.Version != 2) {
 		return s, h, errors.New("invalid hook ownership manifest; inspect manually")
 	}
 	s.Executable = h.Executable
@@ -287,7 +299,7 @@ func (m *Manager) InstallHooks(executable string, dryRun bool) (HookStatus, erro
 	if err != nil {
 		return s, err
 	}
-	h := hookManifest{Version: 1, Common: m.common, DataRoot: m.dataRoot, Store: m.root, Executable: exe, Original: original}
+	h := hookManifest{Version: 2, Common: m.common, DataRoot: m.dataRoot, Store: m.root, Executable: exe, Original: original}
 	if original {
 		h.OriginalHash = hookHash(b)
 		h.OriginalMode = mode
