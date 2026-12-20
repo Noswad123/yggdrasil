@@ -1,24 +1,5 @@
 package worktree
 
-import (
-	"context"
-	"time"
-)
-
-type hostedOpenSelection struct {
-	Mode                    string
-	SourceHostedOperationID string
-	RetryOfOperationID      string
-	ReadyRetryOperationID   string
-	CreateOrigin            *createPresentationOrigin
-	Public                  *publicHostedIntent
-	RegistrationOrigin      string
-}
-
-func hostedSelectionFromParams(p hostedOpenParams) hostedOpenSelection {
-	return hostedOpenSelection{Mode: p.Mode, SourceHostedOperationID: p.SourceHostedOperationID, RetryOfOperationID: p.RetryOfOperationID, ReadyRetryOperationID: p.ReadyRetryOperationID, CreateOrigin: p.CreateOrigin, Public: p.Public, RegistrationOrigin: p.RegistrationOrigin}
-}
-
 func hostModeSupported(profile hostCapabilities, mode string) bool {
 	for _, supported := range profile.Modes {
 		if supported == mode {
@@ -82,57 +63,6 @@ func hostedParentReadyWithRetry(parent Receipt, p hostedOpenParams, records []Re
 	return found
 }
 
-func qualifyHostedSelection(p *hostedOpenParams, records []Receipt) error {
-	byID := make(map[string]Receipt, len(records))
-	for _, r := range records {
-		byID[r.OperationID] = r
-	}
-	if p.ReadyRetryOperationID != "" {
-		r, ok := byID[p.ReadyRetryOperationID]
-		if !ok || r.Intent.Action != attachmentRetryAction {
-			return ErrOperationConflict
-		}
-		var err error
-		p.ReadyRetryDigest, err = hostedParentContinuity(r)
-		if err != nil {
-			return err
-		}
-	}
-	if p.Mode == "reuse" {
-		r, ok := byID[p.SourceHostedOperationID]
-		if !ok || validateHostedOpenReceipt(r) != nil || r.Status != "complete" || r.HostedOpen.Result == nil || r.HostedOpen.Result.Outcome != "succeeded" || r.HostedOpen.Result.Binding == nil {
-			return ErrOperationConflict
-		}
-		sp, err := decodeHostedOpenParams(r.Intent)
-		if err != nil || sp.CheckoutID != p.CheckoutID || sp.CheckoutRef != p.CheckoutRef || sp.Destination != p.Destination || sp.ParentOperationID != p.ParentOperationID {
-			return ErrOperationConflict
-		}
-		binding := *r.HostedOpen.Result.Binding
-		p.ExpectedBinding = &binding
-		if p.ReadyRetryOperationID == "" && sp.ReadyRetryOperationID != "" {
-			p.ReadyRetryOperationID, p.ReadyRetryDigest = sp.ReadyRetryOperationID, sp.ReadyRetryDigest
-		}
-	}
-	if p.Mode != "create" && p.Mode != "reuse" {
-		return ErrOperationConflict
-	}
-	if p.RetryOfOperationID != "" {
-		r, ok := byID[p.RetryOfOperationID]
-		if !ok || !hostedSettledFailure(r) {
-			return ErrOperationConflict
-		}
-		rp, err := decodeHostedOpenParams(r.Intent)
-		if err != nil || !sameHostedTarget(*p, rp) {
-			return ErrOperationConflict
-		}
-		p.RetryOfDigest, err = hostedParentContinuity(r)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func sameHostedTarget(a, b hostedOpenParams) bool {
 	if a.CreateOrigin != nil || b.CreateOrigin != nil {
 		if a.CreateOrigin == nil || b.CreateOrigin == nil || *a.CreateOrigin != *b.CreateOrigin {
@@ -148,7 +78,7 @@ func validateHostedLineage(r Receipt, p hostedOpenParams, records map[string]Rec
 	}
 	if p.Mode == "reuse" {
 		source, ok := records[p.SourceHostedOperationID]
-		if !ok || source.HostedOpen == nil || source.Status != "complete" || source.HostedOpen.Result == nil || source.HostedOpen.Result.Outcome != "succeeded" || source.HostedOpen.Result.Binding == nil || p.ExpectedBinding == nil || *source.HostedOpen.Result.Binding != *p.ExpectedBinding || source.HostedOpen.Profile.References != r.HostedOpen.Profile.References {
+		if !ok || r.HostedOpen == nil || source.HostedOpen == nil || source.Status != "complete" || source.HostedOpen.Result == nil || source.HostedOpen.Result.Outcome != "succeeded" || source.HostedOpen.Result.Binding == nil || p.ExpectedBinding == nil || *source.HostedOpen.Result.Binding != *p.ExpectedBinding || source.HostedOpen.Profile.References != r.HostedOpen.Profile.References || source.HostedOpen.RootIdentityDigest != r.HostedOpen.RootIdentityDigest {
 			return ErrStateBlocked
 		}
 		sp, err := decodeHostedOpenParams(source.Intent)
@@ -171,42 +101,6 @@ func validateHostedLineage(r Receipt, p hostedOpenParams, records map[string]Rec
 		}
 	}
 	return nil
-}
-
-// The attempt is a new retained hosted operation. No worker is minted for the
-// failed record, and replay precedes fresh capabilities/defaults/capacity.
-func (e Engine) reviewHostedRetry(ctx context.Context, source, attemptID, failedHostedOpID string, catalog *hostCatalog) (hostedOpenReview, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if !uuidPattern.MatchString(attemptID) || !uuidPattern.MatchString(failedHostedOpID) || attemptID == failedHostedOpID {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	failed, err := InspectOperation(ctx, e, source, failedHostedOpID)
-	if err != nil {
-		return hostedOpenReview{}, err
-	}
-	if !hostedSettledFailure(failed) {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	p, err := decodeHostedOpenParams(failed.Intent)
-	if err != nil {
-		return hostedOpenReview{}, err
-	}
-	retained, err := InspectOperation(ctx, e, source, attemptID)
-	if err == nil {
-		rp, decodeErr := decodeHostedOpenParams(retained.Intent)
-		if decodeErr != nil || rp.RetryOfOperationID != failedHostedOpID || !sameHostedTarget(rp, p) {
-			return hostedOpenReview{}, ErrOperationConflict
-		}
-		return hostedOpenReview{Intent: retained.Intent, Plan: retained.Plan, Evidence: *retained.HostedOpen}, nil
-	}
-	if err != ErrOperationNotFound {
-		return hostedOpenReview{}, err
-	}
-	selection := hostedSelectionFromParams(p)
-	selection.Public = nil
-	selection.RetryOfOperationID = failedHostedOpID
-	return e.reviewHostedSelection(ctx, source, attemptID, p.CheckoutID, p.Destination, catalog, selection)
 }
 
 // Decode each bounded intent once. Combined source/retry ancestry is acyclic;

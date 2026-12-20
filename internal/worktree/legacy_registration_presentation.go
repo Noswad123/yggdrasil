@@ -5,16 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"reflect"
-
-	"yggdrasil/internal/store"
 )
-
-func registrationStateError(req Request, err error) Response {
-	if err == store.ErrAttachmentBlocked {
-		return failure(req, "registration_store_blocked", "Existing checkout registration requires positive private-store absence; initialized, partial or unsafe stores cannot be adopted")
-	}
-	return createStateError(req, err)
-}
 
 func registrationPresentationID(parent string) string {
 	b := sha256.Sum256([]byte("ygg.worktree.registration.presentation.v1\x00" + parent))
@@ -121,7 +112,7 @@ func (e Engine) readRegistrationPresentation(ctx context.Context, source, id str
 		return Receipt{}, nil, ErrStaleReceipt
 	}
 	parent := last.record
-	if parent.Intent.Action != registerExistingAction || !e.publicIntentRoots(Request{SourceDir: source}, parent.Intent) {
+	if parent.Intent.Action != registerExistingAction || raw.Repository.SourceDir != source || !e.publicIntentRoots(Request{SourceDir: source}, parent.Intent) {
 		return Receipt{}, nil, ErrOperationConflict
 	}
 	successors := map[string]bool{}
@@ -176,7 +167,7 @@ func registrationComposedReply(req Request, parent Receipt, child *Receipt, hist
 	if child == nil {
 		if r.Disposition == "succeeded" {
 			r.Disposition = "partial"
-			r.Error = &Error{"presentation_not_attempted", "Registration retained; missing presentation is never automatically resumed"}
+			r.Error = &Error{"presentation_not_attempted", "Registration retained; inspect required; host execution is retired"}
 		}
 	} else {
 		phases.Presentation = child.Phases.Presentation
@@ -190,21 +181,8 @@ func registrationComposedReply(req Request, parent Receipt, child *Receipt, hist
 
 func (e Engine) registrationOpenReply(ctx context.Context, req Request, expected Receipt, historical bool, resultErr error) Response {
 	parent, child, err := e.readRegistrationPresentation(ctx, req.SourceDir, expected.OperationID, createPresentationSelection{})
-	if err != nil || parent.IntentDigest != expected.IntentDigest {
+	if err != nil || !reflect.DeepEqual(parent, expected) {
 		return registrationComposedReply(req, expected, nil, historical, ErrStateBlocked)
 	}
 	return registrationComposedReply(req, parent, child, historical, resultErr)
-}
-
-func (e Engine) continueRegistrationPresentation(ctx context.Context, req Request, parent Receipt) Response {
-	p, err := decodeExistingRegistrationParams(parent.Intent)
-	if err != nil {
-		return e.registrationOpenReply(ctx, req, parent, false, err)
-	}
-	v := p.OriginalOpen.Presentation
-	review, err := e.reviewHostedSelection(ctx, req.SourceDir, registrationPresentationID(parent.OperationID), parent.CheckoutID, hostDestination{v.AdapterID, v.EndpointID, v.HostInstance}, e.hosts, hostedOpenSelection{Mode: "create", RegistrationOrigin: parent.OperationID})
-	if err == nil {
-		_, err = e.applyHostedOpen(ctx, review, e.hosts)
-	}
-	return e.registrationOpenReply(ctx, req, parent, false, err)
 }

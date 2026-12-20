@@ -429,7 +429,7 @@ func TestPreparedAbandonmentStateProposalReservationsAndRetainedSlots(t *testing
 		t.Fatal("retained receipt count was freed", err)
 	}
 	l.limits.records = MaxReceiptRecords
-	overhead := int64(len(l.owner.manifest.Data) + len(l.owner.pin.Data) + len(l.owner.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes)
+	overhead := int64(len(l.owner.manifest.Data) + len(l.owner.pin.Data) + len(l.owner.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes + MaxUIPreferencesBytes)
 	l.limits.totalBytes = overhead + MaxReceiptBytes
 	if err := l.capacity(records); err != ErrCapacityExceeded {
 		t.Fatal("abandonment freed retained full 64 KiB slot", err)

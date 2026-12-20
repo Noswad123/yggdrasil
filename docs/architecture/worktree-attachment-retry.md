@@ -5,8 +5,8 @@
 This route retries guarded attachment under a healthy Ledger owner without
 repeating creation. Public `operation.retry` with stage `attachment` reviews a
 read-only plan, then explicit saved-plan apply acquires the owner. Original parent
-UUID and distinct explicit AttemptID must match the saved plan. Host retry is a
-separate [presentation contract](worktree-host-presentation.md).
+UUID and distinct explicit AttemptID must match the saved plan. Host retry execution
+is retired; only [legacy presentation history](worktree-host-presentation.md) remains.
 
 The parent must be a complete create receipt with known Git success and failed
 attachment, no pending phase, a valid attachment error code, explicit effects
@@ -110,12 +110,12 @@ checkout UUID, or updates the registry. The failed parent remains historical,
 with unchanged bytes; replay of the original create still returns failure, not
 a synthetic aggregate success.
 
-The separate [host-presentation route](worktree-host-presentation.md) can explicitly
-select a successful retry using `ready_retry_operation_id`, qualifying the whole
-retained history and matching original consent. It does not rewrite the failed
-create parent or infer readiness merely from a latest-looking record. Generic
-cross-kind transitions cannot substitute hosted evidence for attachment effects.
-Public retry is enabled; production presentation adapters are not configured.
+[Legacy host-history validation](worktree-host-presentation.md) retains
+`ready_retry_operation_id` joins to a successful retry, qualifying the whole
+retained history and matching original consent. That historical join does not
+rewrite the failed create parent or infer readiness from a latest-looking record.
+Generic cross-kind transitions cannot substitute hosted evidence for attachment
+effects. Public attachment retry is enabled; fresh host execution is retired.
 
 ## Edge Cases
 
@@ -171,8 +171,8 @@ reader.
 
 [Protected removal](worktree-removal.md) is implemented separately.
 Started/unknown-phase reconciliation and owner recovery, managed/nil/partial
-attachment retries, production host integration and native
-macOS runtime qualification remain unimplemented or unestablished. Detailed Linux
+attachment retries and native macOS runtime qualification remain unimplemented or
+unestablished. Host execution is retired, not awaiting a provider. Detailed Linux
 check/race and Darwin arm64 cross-compilation evidence belongs to the canonical
 ticket. Cross-compilation is not native macOS, minimum Go 1.23 or installed acceptance.
 

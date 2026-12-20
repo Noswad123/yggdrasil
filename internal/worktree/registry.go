@@ -185,6 +185,7 @@ func (r *Registry) reserve(s RegistryState, records []Receipt, proposedID string
 			ids[record.ProposedCheckoutID] = true
 		}
 	}
+	newAdmission := s.ID == "" || proposedID != "" && !ids[proposedID]
 	if proposedID != "" {
 		if !ids[proposedID] {
 			pending[proposedID] = true
@@ -196,6 +197,19 @@ func (r *Registry) reserve(s RegistryState, records []Receipt, proposedID string
 		return err
 	}
 	overhead := int64(len(r.owner.manifest.Data) + len(r.owner.pin.Data) + len(r.owner.lock.Data) + maxPlacementPreferencesBytes)
+	// A retained proposed ID already owns its reservation. Finalization must
+	// remain possible for pre-UI namespaces; genuinely new IDs pay both slots.
+	reserveUI := newAdmission
+	if !newAdmission {
+		_, err := readNamespaceLeaf(r.owner.ns, presentationPreferencesLeaf, "")
+		if err != nil && err != ErrOperationNotFound {
+			return err
+		}
+		reserveUI = err == nil
+	}
+	if reserveUI {
+		overhead += MaxUIPreferencesBytes
+	}
 	// Published immutable entries use their actual encoded bytes; only outstanding
 	// unknown registrations need a worst-case slot. Tombstones are never evicted.
 	if len(s.Entries)+len(pending) > r.limits.entries || int64(len(encoded)+64)+int64(len(pending))*RegistryEntryReservation > r.limits.bytes || int64(len(records))*MaxReceiptBytes+MaxRegistryBytes+overhead > MaxLifecycleMetadata {

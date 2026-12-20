@@ -7,8 +7,6 @@ import (
 	"errors"
 	"io"
 	"reflect"
-	"runtime"
-	"sort"
 	"time"
 	"unicode/utf8"
 )
@@ -262,30 +260,6 @@ func SavedPlanRequest(plan Plan, operationID, requestID string) (Request, error)
 		Expected: &Expected{RepoID: plan.RepoID, InventoryRevision: plan.InventoryRevision, PlanDigest: plan.Digest}}, nil
 }
 
-func (e Engine) publicHostCapabilities(ctx context.Context, c *Capabilities) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	profiles, err := e.hosts.capabilities(ctx)
-	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	for _, p := range profiles {
-		for _, platform := range p.Platforms {
-			if platform == runtime.GOOS && !seen[p.Destination.AdapterID] {
-				seen[p.Destination.AdapterID] = true
-				c.PresentationAdapters = append(c.PresentationAdapters, p.Destination.AdapterID)
-			}
-		}
-	}
-	if len(c.PresentationAdapters) != 0 {
-		c.PreviewActions = append(c.PreviewActions, "open")
-		c.ApplyActions = append(c.ApplyActions, "open")
-	}
-	sort.Strings(c.PresentationAdapters)
-	return nil
-}
-
 func publicPlanReply(req Request, plan Plan, v publicPlanEvidence) Response {
 	v.Version = Version
 	data, err := json.Marshal(v)
@@ -346,8 +320,8 @@ func validatePublicPlan(req Request) (publicPlanEvidence, error) {
 
 func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 	if req.Apply {
-		// One caller budget includes original-key lookup, Git, attachment and any
-		// initial presentation. Nested coordinators may shorten, never renew it.
+		// One caller budget includes original-key lookup, Git and attachment.
+		// Nested coordinators may shorten, never renew it.
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 120*time.Second)
 		defer cancel()
@@ -368,7 +342,7 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 		return createStateError(req, err)
 	}
 	// A known combined create is evidence even through preview. Compare original
-	// choices before capability calls, defaults, or new plan admission.
+	// choices before defaults or new plan admission, including stripped choices.
 	if req.Action == "create" {
 		var p CreateParams
 		if strictJSON(req.Params, &p) != nil {
@@ -378,8 +352,8 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 		if intentErr != nil {
 			return createStateError(req, intentErr)
 		}
-		if req.Apply || p.Presentation != nil {
-			if record, lookupErr := InspectOperation(ctx, e, req.SourceDir, req.OperationID); lookupErr == nil {
+		if record, lookupErr := e.readHistoricalOperation(ctx, req.SourceDir, req.OperationID); lookupErr == nil {
+			if req.Apply || p.Presentation != nil || combinedCreate(record) {
 				if record.IntentDigest != hash {
 					return createStateError(req, ErrOperationConflict)
 				}
@@ -387,13 +361,40 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 					return e.combinedCreateReply(ctx, req, record, true, "")
 				}
 				return createReceiptReply(req, record, true, "")
-			} else if lookupErr != ErrOperationNotFound {
-				return createStateError(req, lookupErr)
 			}
+		} else if lookupErr != ErrOperationNotFound {
+			return createStateError(req, lookupErr)
+		}
+		if p.Presentation != nil {
+			return failure(req, "action_unavailable", "Host execution is retired; retained operations are inspect-only")
 		}
 	}
+	retired := req.Action == "open"
+	if req.Action == "operation.retry" {
+		var p RetryParams
+		if strictJSON(req.Params, &p) != nil {
+			return failure(req, "invalid_request", "Invalid retry params")
+		}
+		retired = p.Stage == "host"
+	}
+	if req.Action == "operation.reconcile" {
+		var p ReconcileParams
+		if strictJSON(req.Params, &p) != nil {
+			return failure(req, "invalid_request", "Invalid reconciliation params")
+		}
+		retired = p.Mode == "host"
+	}
+	if retired {
+		if response, found, lookupErr := e.publicHistoricalStage(ctx, req); found || lookupErr != nil {
+			if lookupErr != nil {
+				return createStateError(req, lookupErr)
+			}
+			return response
+		}
+		return failure(req, "action_unavailable", "Host execution is retired; retained operations are inspect-only")
+	}
 	if req.Apply {
-		if req.Action == "operation.retry" || req.Action == "open" || req.Action == "operation.reconcile" {
+		if req.Action == "operation.retry" || req.Action == "operation.reconcile" {
 			if response, found, lookupErr := e.publicHistoricalStage(ctx, req); found || lookupErr != nil {
 				if lookupErr != nil {
 					return createStateError(req, lookupErr)
@@ -412,6 +413,8 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 			if intentErr != nil {
 				return createStateError(req, intentErr)
 			}
+			// Retain individual removal evidence even when its recovery join is
+			// broken; historicalRecoveryOrigin classifies that as unknown below.
 			if record, lookupErr := InspectOperation(ctx, e, req.SourceDir, req.OperationID); lookupErr == nil {
 				if record.IntentDigest != hash || record.Removal == nil {
 					return createStateError(req, ErrOperationConflict)
@@ -447,14 +450,6 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 		}
 		return e.applyPublicWorkflow(ctx, req, v)
 	}
-	if req.Action == "open" {
-		if response, found, lookupErr := e.publicHistoricalStage(ctx, req); found || lookupErr != nil {
-			if lookupErr != nil {
-				return createStateError(req, lookupErr)
-			}
-			return response
-		}
-	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	source, err := Discover(ctx, req.SourceDir)
@@ -472,12 +467,6 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 		if strictJSON(req.Params, &p) != nil {
 			return failure(req, "invalid_request", "Invalid create choices")
 		}
-		if p.Presentation != nil && (e.hosts == nil || len(e.hosts.entries) == 0) {
-			return failure(req, "action_unavailable", "No presentation adapters are configured")
-		}
-		if err := e.preflightCreatePresentation(ctx, p.Presentation); err != nil {
-			return createStateError(req, err)
-		}
 		snapshot, err := e.registryView(ctx, source)
 		if err != nil {
 			return createStateError(req, err)
@@ -492,54 +481,13 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 		if strictJSON(req.Params, &p) != nil {
 			return failure(req, "invalid_request", "Invalid removal choices")
 		}
-		review, reviewErr := e.reviewRemoval(ctx, req.SourceDir, req.OperationID, p, e.hosts)
+		review, reviewErr := e.reviewRemoval(ctx, req.SourceDir, req.OperationID, p)
 		if reviewErr != nil {
 			return createStateError(req, reviewErr)
 		}
 		plan, v.Remove = review.Plan, &review
 	case "open":
-		var p OpenParams
-		if strictJSON(req.Params, &p) != nil || p.Presentation == nil {
-			return failure(req, "invalid_request", "Hosted open requires explicit presentation choices")
-		}
-		if e.hosts == nil || len(e.hosts.entries) == 0 {
-			return failure(req, "action_unavailable", "No presentation adapters are configured")
-		}
-		s, err := e.registryView(ctx, source)
-		if err != nil {
-			return createStateError(req, err)
-		}
-		checkout, code := selectCheckout(s, p.CheckoutID, p.Path, p.Branch)
-		if code != "" {
-			return createStateError(req, ErrOperationConflict)
-		}
-		if checkout.CheckoutID == nil {
-			if !validCreatePresentationChoices(p.Presentation) {
-				return createStateError(req, ErrOperationConflict)
-			}
-			if err := e.preflightCreatePresentation(ctx, p.Presentation); err != nil {
-				return createStateError(req, err)
-			}
-			review, err := e.reviewExistingRegistration(ctx, req, p)
-			if err != nil {
-				return registrationStateError(req, err)
-			}
-			plan, v.Open, v.Registration = review.Plan, &p, &review
-			break
-		}
-		if p.Path != "" && p.Path != checkout.Path {
-			return failure(req, "invalid_request", "Hosted open requires a canonical checkout path")
-		}
-		presentation := p.Presentation
-		destination := hostDestination{presentation.AdapterID, presentation.EndpointID, presentation.HostInstance}
-		if presentation.Mode != "create" && presentation.Mode != "reuse" || presentation.Mode == "create" && presentation.ReuseSourceOperationID != "" || presentation.Mode == "reuse" && !uuidPattern.MatchString(presentation.ReuseSourceOperationID) || presentation.ReadyRetryOperationID != "" && !uuidPattern.MatchString(presentation.ReadyRetryOperationID) {
-			return failure(req, "invalid_request", "Invalid explicit presentation mode or lineage")
-		}
-		review, reviewErr := e.reviewHostedSelectionWithPublic(ctx, req.SourceDir, req.OperationID, *checkout.CheckoutID, destination, e.hosts, hostedOpenSelection{Mode: presentation.Mode, SourceHostedOperationID: presentation.ReuseSourceOperationID, ReadyRetryOperationID: presentation.ReadyRetryOperationID}, &publicHostedIntent{Action: req.Action, Params: p})
-		if reviewErr != nil {
-			return createStateError(req, reviewErr)
-		}
-		plan, v.Open, v.Hosted = review.Plan, &p, &review
+		return failure(req, "action_unavailable", "Host execution is retired")
 	case "operation.retry":
 		var p RetryParams
 		if strictJSON(req.Params, &p) != nil {
@@ -554,16 +502,9 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 			}
 			plan, v.Attachment = review.Plan, &review
 		case "host":
-			review, reviewErr := e.reviewPublicHostRetry(ctx, req)
-			if reviewErr != nil {
-				if e.hosts == nil || len(e.hosts.entries) == 0 {
-					return failure(req, "action_unavailable", "No presentation adapters are configured")
-				}
-				return createStateError(req, reviewErr)
-			}
-			plan, v.Hosted = review.Plan, &review
+			return failure(req, "action_unavailable", "Host execution is retired")
 		default:
-			return failure(req, "action_unavailable", "Only attachment and host retry stages are supported")
+			return failure(req, "action_unavailable", "Only attachment retry is available")
 		}
 	case "operation.reconcile":
 		var p ReconcileParams
@@ -580,24 +521,9 @@ func (e Engine) publicWorkflow(ctx context.Context, req Request) Response {
 			v.Observation = &review
 			plan = Plan{Version: Version, RepoID: review.Review.RepoID, SourceDir: req.SourceDir, OriginalIntentDigest: review.Review.OriginalIntentDigest, InventoryRevision: review.Review.Observation.InventoryDigest, Warnings: []string{"Observation records evidence only; it never resumes Git or attachment"}}
 		case "host":
-			if e.hosts == nil || len(e.hosts.entries) == 0 {
-				return failure(req, "action_unavailable", "No presentation adapters are configured")
-			}
-			targetID, _, targetErr := e.publicHostTarget(ctx, req)
-			if targetErr != nil || targetID == "" {
-				if targetErr == nil {
-					targetErr = ErrOperationConflict
-				}
-				return createStateError(req, targetErr)
-			}
-			review, reviewErr := e.reviewHostedRecovery(ctx, req.SourceDir, targetID, req.AttemptID)
-			if reviewErr != nil {
-				return createStateError(req, reviewErr)
-			}
-			v.HostRecovery = &review
-			plan = Plan{Version: Version, RepoID: review.RepoID, SourceDir: req.SourceDir, OriginalIntentDigest: review.OriginalIntentDigest, InventoryRevision: review.ScopeDigest, Warnings: []string{"Host reconciliation inspects only; it never presents"}}
+			return failure(req, "action_unavailable", "Host execution is retired")
 		default:
-			return failure(req, "action_unavailable", "Only observe and host reconciliation modes are supported")
+			return failure(req, "action_unavailable", "Only observe reconciliation is available")
 		}
 	}
 	return publicPlanReply(req, plan, v)
@@ -684,6 +610,9 @@ func publicReceiptReply(req Request, record *Receipt, historical bool, err error
 			code = "operation_incomplete"
 		}
 		r.Error = &Error{code, "Recorded stage is incomplete; explicit reviewed recovery is required"}
+		if record.HostedOpen != nil || record.ExistingRegistration != nil {
+			r.Error.Message = "Retained host workflow is incomplete; inspection is required; host execution is retired"
+		}
 	}
 	return r
 }
@@ -700,8 +629,7 @@ func (e Engine) applyPublicWorkflow(ctx context.Context, req Request, v publicPl
 		}
 		req.Plan = &plan
 		req.Expected = &Expected{RepoID: plan.RepoID, InventoryRevision: plan.InventoryRevision, PlanDigest: plan.Digest}
-		// createReviewed has returned, including all owner/store cleanup defers.
-		return e.continueCreatePresentation(ctx, req, e.createReviewed(ctx, req))
+		return e.createReviewed(ctx, req)
 	case "remove":
 		if err := publicInternalPlanMatches(req, v.Remove.Plan); err != nil {
 			return createStateError(req, err)
@@ -713,43 +641,15 @@ func (e Engine) applyPublicWorkflow(ctx context.Context, req Request, v publicPl
 		if err != nil || paramsErr != nil || wantErr != nil || hash != wantHash || intent.SourceDir != req.SourceDir || intent.DataRoot != e.DataRoot || intent.StateRoot != e.StateRoot {
 			return createStateError(req, ErrOperationConflict)
 		}
-		result, err := e.applyRemoval(ctx, *v.Remove, e.hosts)
+		result, err := e.applyRemoval(ctx, *v.Remove)
 		r := publicReceiptReply(req, result.Receipt, result.Historical, err)
 		r.RecoveryOriginReceipt = result.OriginReceipt
 		return r
 	case "open":
-		if v.Registration != nil {
-			if publicInternalPlanMatches(req, v.Registration.Plan) != nil || !e.publicIntentRoots(req, v.Registration.Intent) {
-				return createStateError(req, ErrOperationConflict)
-			}
-			result, err := e.applyExistingRegistration(ctx, *v.Registration)
-			if result.Receipt == nil {
-				return registrationStateError(req, err)
-			}
-			if err == nil && !result.Historical && existingRegistrationReady(*result.Receipt) {
-				return e.continueRegistrationPresentation(ctx, req, *result.Receipt)
-			}
-			return e.registrationOpenReply(ctx, req, *result.Receipt, result.Historical, err)
-		}
-		if e.hosts == nil || len(e.hosts.entries) == 0 {
-			return failure(req, "action_unavailable", "No presentation adapters are configured")
-		}
-		if err := publicInternalPlanMatches(req, v.Hosted.Plan); err != nil || !publicHostedChoicesMatch(*v.Open, *v.Hosted) || !e.publicIntentRoots(req, v.Hosted.Intent) {
-			return createStateError(req, ErrOperationConflict)
-		}
-		result, err := e.applyHostedOpen(ctx, *v.Hosted, e.hosts)
-		return publicReceiptReply(req, result.Receipt, result.Historical, err)
+		return failure(req, "action_unavailable", "Host execution is retired")
 	case "operation.retry":
 		if v.Retry.Stage == "host" {
-			if e.hosts == nil || len(e.hosts.entries) == 0 {
-				return failure(req, "action_unavailable", "No presentation adapters are configured")
-			}
-			p, err := decodeHostedOpenParams(v.Hosted.Intent)
-			if err != nil || !publicCreateHostRetryMatches(p, req) || v.Hosted.Plan.OperationID != req.AttemptID || publicInternalPlanMatches(req, v.Hosted.Plan) != nil || !e.publicIntentRoots(req, v.Hosted.Intent) {
-				return createStateError(req, ErrOperationConflict)
-			}
-			result, err := e.applyHostedOpen(ctx, *v.Hosted, e.hosts)
-			return e.publicHostStageReply(ctx, req, result.Receipt, result.Historical, err)
+			return failure(req, "action_unavailable", "Host execution is retired")
 		}
 		p, err := decodeAttachmentRetryParams(v.Attachment.Intent)
 		if err != nil || p.ParentOperationID != req.OperationID || v.Attachment.Plan.OperationID != req.AttemptID || publicInternalPlanMatches(req, v.Attachment.Plan) != nil || !e.publicIntentRoots(req, v.Attachment.Intent) {
@@ -757,16 +657,7 @@ func (e Engine) applyPublicWorkflow(ctx context.Context, req Request, v publicPl
 		}
 	case "operation.reconcile":
 		if v.Reconcile.Mode == "host" {
-			if e.hosts == nil || len(e.hosts.entries) == 0 {
-				return failure(req, "action_unavailable", "No presentation adapters are configured")
-			}
-			review := *v.HostRecovery
-			targetID, _, targetErr := e.publicHostTarget(ctx, req)
-			if targetErr != nil || review.OperationID != targetID || review.AttemptID != req.AttemptID || review.RepoID != req.Plan.RepoID || review.ScopeDigest != req.Plan.InventoryRevision || review.OriginalIntentDigest != req.Plan.OriginalIntentDigest {
-				return createStateError(req, ErrOperationConflict)
-			}
-			result, err := e.applyHostedRecovery(ctx, req.SourceDir, review, e.hosts)
-			return e.publicHostStageReply(ctx, req, result.Receipt, result.Historical, err)
+			return failure(req, "action_unavailable", "Host execution is retired")
 		}
 		review := v.Observation.Review
 		if review.OperationID != req.OperationID || review.AttemptID != req.AttemptID || review.RepoID != req.Plan.RepoID || review.Observation.InventoryDigest != req.Plan.InventoryRevision || review.OriginalIntentDigest != req.Plan.OriginalIntentDigest {
@@ -853,6 +744,9 @@ func (e Engine) publicHistoricalStage(ctx context.Context, req Request) (Respons
 		}
 		if p.Mode == "host" {
 			target, _, err := e.publicHostTarget(ctx, req)
+			if err == ErrOperationNotFound {
+				return Response{}, false, nil
+			}
 			if err != nil {
 				return Response{}, false, err
 			}
@@ -862,7 +756,7 @@ func (e Engine) publicHistoricalStage(ctx context.Context, req Request) (Respons
 			id = target
 		}
 	}
-	record, err := InspectOperation(ctx, e, req.SourceDir, id)
+	record, err := e.readHistoricalOperation(ctx, req.SourceDir, id)
 	if err == ErrOperationNotFound {
 		return Response{}, false, nil
 	}
@@ -924,16 +818,21 @@ func (e Engine) publicHistoricalStage(ctx context.Context, req Request) (Respons
 		if p.Mode != "host" || record.HostedOpen == nil || record.HostedOpen.Reconciliation == nil || record.HostedOpen.Reconciliation.Review.AttemptID != req.AttemptID {
 			return Response{}, false, nil
 		}
-		v, err := validatePublicPlan(req)
-		if err != nil || v.HostRecovery == nil || !reflect.DeepEqual(*v.HostRecovery, record.HostedOpen.Reconciliation.Review) {
+		if record.HostedOpen.Reconciliation.Review.SourceDigest != digest("host-recovery-source", req.SourceDir) {
 			return Response{}, false, ErrOperationConflict
+		}
+		if req.Apply {
+			v, err := validatePublicPlan(req)
+			if err != nil || v.HostRecovery == nil || !reflect.DeepEqual(*v.HostRecovery, record.HostedOpen.Reconciliation.Review) {
+				return Response{}, false, ErrOperationConflict
+			}
 		}
 	}
 	return e.publicHostStageReply(ctx, req, &record, true, nil), true, nil
 }
 
 func (e Engine) previewPublicReconciliation(ctx context.Context, req Request) (reconciliationPreview, error) {
-	record, err := InspectOperation(ctx, e, req.SourceDir, req.OperationID)
+	record, err := e.readHistoricalOperation(ctx, req.SourceDir, req.OperationID)
 	if err != nil {
 		return reconciliationPreview{}, err
 	}

@@ -20,14 +20,14 @@ The [internal prepared-abandonment checkpoint](worktree-prepared-recovery.md) ad
 explicit terminal metadata for pristine unstarted create/retry/typed-remove records
 under the held healthy owner, not resume or started/unknown-worker recovery.
 
-The separate [internal host-presentation coordinator](worktree-host-presentation.md)
-owns acquisition/release/reacquisition around one synchronous create-mode adapter
-call. Its typed `hosted_open` receipts share this collection and joined validation,
-not checkout creation ownership. Generic prepare/begin/finish reject that kind;
-cross-kind hosted evidence/proof payloads refuse. All adapter calls occur outside
-owner/private leases; a new publishing owner preserves the original worker epoch.
-Hosted work is not covered by prepared abandonment or create-only observation;
-pending hosted work has separate explicit original-call settlement.
+[Legacy host codecs/readers](worktree-host-presentation.md) retain typed
+`hosted_open` receipts in this collection and joined validation, not checkout
+creation ownership. Catalogs, adapters, executors and registration admission are
+removed. Generic prepare/begin/finish reject that kind; cross-kind evidence/proof
+payloads refuse. Hosted work is not covered by prepared abandonment or create-only
+observation, and no new original-call settlement proof can be published.
+Known successful or unresolved host history remains a removal blocker forever
+with this binary; no force, acknowledgement or provider absence clears it.
 
 ## API / Interfaces
 
@@ -53,6 +53,7 @@ The external lifecycle namespace is `<state-root>/<repo-id>/`, owned `0700`, wit
 ```text
 namespace.json           # owned 0600; identical namespace value to the common pin
 preferences.json         # optional owned 0600 v1 placement preferences, <=32 KiB
+ui-preferences.json      # optional owned 0600 UI labels/order, <=32 KiB
 operations/              # owned 0700
   <operation-uuid>.json  # owned 0600, bounded receipt
   checkouts.json         # optional owned 0600 checkout registry
@@ -63,6 +64,9 @@ paths and physical common/root/operations-directory identities. A different stat
 root, copied/recreated root, missing half of initialization or unknown bytes blocks
 instead of being adopted or repaired. An exact owned/private preferences-only
 seed is allowed before initialization, not an arbitrary pre-existing/partial root.
+An unpinned UI-only directory is not a seed. Explicit reviewed Settings Save may
+initialize only namespace/pin metadata and publish its one selected document;
+reads/review never initialize state. Older readers may reject the new UI leaf.
 Preferences semantics and precedence are in the
 [placement contract](worktree-checkpoint.md#placement-preferences-and-roots).
 Root pinning does not relocate private stores.
@@ -96,7 +100,10 @@ it does not adopt them for execution.
 
 These internal methods persist evidence only. They do **not** substitute for the
 coordinator's fresh preview/target/dirty/private-link/authority checks or
-authorize an actual Git/runtime operation.
+authorize an actual Git/runtime operation. Exact machine replay of canonical old
+host intent remains read-only only through valid joined history and matching
+source/data/state roots. Fresh host requests refuse before effects; no fallback
+or missing-stage resume exists.
 
 ## Data Flow
 
@@ -140,7 +147,10 @@ for typed `Receipt.Removal`, separate parent ownership, retirement/ACK and repla
 Admission reserves a full 64 KiB encoded slot per record, at most 1,000 records,
 128 unresolved records/8 MiB active slots and 64 MiB total logical metadata budget
 including namespace overhead, a fixed 4 MiB registry budget and a full 32 KiB
-preferences reservation even when absent. Combined byte limits
+reservation for each preference document even when absent. Legacy existing-slot
+reads/finalization retain the earlier reservation when the UI file is absent;
+new admission and first UI-file Save must fit both, without evicting receipts.
+Combined byte limits
 can refuse before all count ceilings are reached. Initial receipts leave 8 KiB within their slot for
 bounded result/recovery growth. New admission cannot consume reserved completion
 capacity; known replay and existing-result finalization bypass new-admission limits.
@@ -158,7 +168,7 @@ These are logical reservations, not a guarantee against ENOSPC or synchronizatio
 
 Hosted receipts use the same 56 KiB immutable base/8 KiB growth reservation, with
 `Result` removed on a copy for normalization. They prohibit create-only observation
-and abandonment slots; their own recovery proof (at most 2,047 bytes), bounded
+and abandonment slots; their retained recovery proof (at most 2,047 bytes), bounded
 4,096-byte result and mutable envelope share the existing reserve. No new binding collection is introduced;
 see [host capacity and compatibility](worktree-host-presentation.md#capacity-and-compatibility).
 
@@ -168,6 +178,14 @@ closed params `{"operation_id":"UUID"}` observes one receipt. Its result has
 invented current writer identity. Top-level read success means the observation
 succeeded, **not that its recorded operation succeeded**. A prepared/uncertain or
 failed phase remains visible as such.
+
+Combined-create, registration and direct-host inspection additionally validates
+the retained registry/parent/child join and execution roots. Missing child remains
+partial/not-attempted presentation, never a resume instruction. Host attempt replay
+must retain the exact proof and revision through final composition, not just equal
+intent or a latest-looking child. Registry v1/v2 origin bytes and tombstones remain
+readable without migration, rewriting or budget shrink; registration adoption is
+never retyped as native-created origin. Runtime IDs are opaque legacy data only.
 
 Inspection checks immutable namespace and exact receipt observations around reads;
 it is not an atomic multi-record inventory, live worker proof or independent
@@ -182,9 +200,14 @@ worker outcomes. They exercise root/lock replacement, I/O failure, stale tickets
 root-selection drift, capacity and read-only CLI/API inspection. They do not prove
 actual Git/attachment recovery, native authority or native macOS operation. The
 full lifecycle delivery remains incomplete: unknown Git/attachment resolution,
-broader attachment retry and owner recovery, production host integration and
+broader attachment retry and owner recovery, and
 native macOS qualification are not established by the observation-only slice. The narrow
 [attachment retry](worktree-attachment-retry.md) contract owns its distinct scope.
+Current host-cleanup six-package full-check/race gates and Darwin arm64 CLI/core/UI/
+store compile-only checks passed in the main owner's run; see
+[current validation](../index.md#current-host-cleanup-validation). Native macOS,
+minimum Go 1.23, human/installed acceptance and full ARC-0047/0048 completion
+remain unqualified.
 
 ## Example usage
 

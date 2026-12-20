@@ -558,7 +558,7 @@ func TestARC47CapacityReservesSlotsFinalizesWithoutEviction(t *testing.T) {
 	for _, bound := range []string{"records", "active", "total-bytes", "active-bytes"} {
 		t.Run(bound, func(t *testing.T) {
 			root, e, o, l := arc47Owner(t)
-			overhead := int64(len(o.manifest.Data) + len(o.pin.Data) + len(o.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes)
+			overhead := int64(len(o.manifest.Data) + len(o.pin.Data) + len(o.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes + MaxUIPreferencesBytes)
 			switch bound {
 			case "records":
 				l.limits.records = 1
@@ -576,7 +576,7 @@ func TestARC47CapacityReservesSlotsFinalizesWithoutEviction(t *testing.T) {
 				createAbsent(t, preferencePath)
 				exact := l.limits.totalBytes
 				before := fixtureFiles(t, o.ns.Root)
-				for _, shortfall := range []int64{maxPlacementPreferencesBytes, 1} {
+				for _, shortfall := range []int64{maxPlacementPreferencesBytes + MaxUIPreferencesBytes, MaxUIPreferencesBytes, 1} {
 					l.limits.totalBytes = exact - shortfall
 					if got, err := l.Prepare(original, plan); err != ErrCapacityExceeded || !reflect.DeepEqual(got, Preparation{}) {
 						t.Fatalf("absent preferences did not reserve their maximum: %+v %v", got, err)

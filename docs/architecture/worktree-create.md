@@ -24,10 +24,11 @@ observed creation branch/HEAD. Retirement is monotonic; old IDs and tombstones a
 not evicted, reactivated or rebound. Branch/HEAD here are historical creation facts,
 not a live native status or permission.
 
-Version 1 remains readable without upgrade. Only explicit existing-checkout
-registration apply upgrades it to version 2, whose adopted entries use
+Versions 1 and 2 remain readable without migration or rewrites. Fresh
+existing-checkout registration is retired; retained v2 adopted entries use
 `origin_kind: register_existing` and `registration_operation_id`, never fabricated
-creation provenance. Existing created entries keep their seven-field shape and
+creation provenance. Ordinary native creation does not upgrade v1 or convert
+adopted origins. Existing created entries keep their seven-field shape and
 `creation_operation_id`, including inside v2. Older strict readers fail closed;
 see [registration compatibility](worktree-registration.md#api--interfaces).
 
@@ -126,17 +127,15 @@ preserved and attachment is blocked rather than initialized/imported. If configu
 or target identity changes after Git, preserve the checkout and refuse private effects.
 Partial exclude/parent/link changes and private-lock release health remain explicit.
 
-Optional [host presentation](worktree-host-presentation.md) is part of original
-public create intent. After known Git success, direct readiness and healthy release
-of all create leases, it admits an independent deterministic `hosted_open` child.
-The response retains the create `receipt`, adds `presentation_receipt` and composes
-phases/outcome without rewriting parent ownership/origin facts. Original create
-replay never resumes a missing child. An explicit reviewed host retry can admit a
-positively absent stage or retry settled no-effect failure, not unknown history.
-Hosted open can separately select successful attachment-retry readiness with
-matching original consent. Existing-checkout hosted adoption has a separate
-[metadata-only registration path](worktree-registration.md), not this creation
-coordinator. No production adapter exists. The settled witness permits only
+New create with presentation refuses `action_unavailable` before Git or metadata
+effects, without native-create fallback. Shared presentation fields remain solely
+for [legacy host intent/history](worktree-host-presentation.md). Exact combined
+create replay retains the create `receipt` and any independent
+`presentation_receipt`, composing phases without rewriting parent origin facts.
+A missing child is partial/not-attempted and never resumed; host retry and
+settlement execution are retired. Retained
+[metadata-only registration](worktree-registration.md) is adoption history, never
+native-created provenance. The settled-create witness permits only
 [explicit provenance-qualified leftover recovery](worktree-leftover-recovery.md)
 at pre-registry or registry-published/pre-create-ACK cuts; it is not create success,
 retry authority or resolution of the original unknown Git phase.
@@ -229,17 +228,18 @@ presentation follows, and the result is not falsely called no-effects failure.
 
 ### Public gate and validation limits
 
-Public saved-plan apply is enabled; production presentation adapters are not
-configured. The [observation-only reconciliation route](worktree-reconciliation.md)
+Public native saved-plan apply is enabled; host execution is retired.
+The [observation-only reconciliation route](worktree-reconciliation.md)
 does not resolve phases or retry effects. A separate
 [attachment-only retry](worktree-attachment-retry.md) handles clean,
 healthy no-effect attachment failures with original consent and no repeated Git.
 The separate [protected-removal guards/review](worktree-removal-guards.md) use original
 creation provenance and consent without writes. The [internal removal coordinator](worktree-removal.md)
 consumes that review through the Engine/public saved-plan wrapper, exact expected
-absence, survivor checks and retirement/ACK. Host reconciliation can publish
-positive settlement of an original call; unknown Git/attachment resolution,
-broader/managed attachment retry, owner recovery, production host integration and
+absence, survivor checks and retirement/ACK. No new host settlement proof can be
+published; known successful/unresolved host history remains a removal blocker
+forever with this binary. Unknown Git/attachment resolution,
+broader/managed attachment retry, owner recovery and
 native macOS gates remain.
 Arbitrary normal-exit descendant proof is **not** a new public gate: healthy `R`
 deliberately preserves ordinary Git background semantics, rather than certifying
@@ -249,10 +249,13 @@ Synthetic source checks and actual-binary fixtures do not establish production
 host integration; cross-compilation is not native execution. Completed results,
 timeouts and in-progress checks must be distinguished in the canonical ticket.
 See the [removal validation boundary](worktree-removal.md#validation-boundary).
+Current host-cleanup six-package full-check/race gates and Darwin arm64 CLI/core/UI/
+store compile-only checks passed in the main owner's run; see
+[current validation](../index.md#current-host-cleanup-validation).
 Detailed validation evidence is maintained by
 the main task owner in the canonical ticket, not duplicated here. This does not
 claim native macOS runtime qualification, minimum Go 1.23 validation, full ticket
-completion or installed acceptance. Darwin is an enabled, compile-gated source
+completion or human/installed acceptance. Darwin is an enabled, compile-gated source
 target, not runtime-prohibited; native validation remains outstanding. Windows is
 unsupported. No actual installation or user-store changes are part of this update.
 
@@ -266,7 +269,7 @@ can do both. Configured hooks/filters remain trusted native execution.
 
 - [`public_workflow.go`](../../internal/worktree/public_workflow.go): public saved-plan guards and creation dispatch.
 - [`placement_preferences.go`](../../internal/worktree/placement_preferences.go): bounded optional v1 placement defaults.
-- [`create_presentation.go`](../../internal/worktree/create_presentation.go): independent hosted child and composed result after create leases return.
+- [`legacy_create_presentation.go`](../../internal/worktree/legacy_create_presentation.go): retained independent child and read-only historical composition, no admission.
 - [`internal/worktree/create.go`](../../internal/worktree/create.go): internal coordinator.
 - [`internal/worktree/create_process.go`](../../internal/worktree/create_process.go): controlled native Git environment.
 - [`internal/worktree/create_output.go`](../../internal/worktree/create_output.go): separately bounded output evidence and collector teardown.

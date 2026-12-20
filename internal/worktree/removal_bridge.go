@@ -3,8 +3,6 @@ package worktree
 import (
 	"context"
 	"reflect"
-	"runtime"
-	"sort"
 	"time"
 
 	"yggdrasil/internal/store"
@@ -13,10 +11,10 @@ import (
 // Only collection outside lifecycle/private leases produces this local proof.
 // It is deliberately neither a wire permission nor a synthetic host witness.
 type frozenRemovalAuthority struct {
-	request                  removalHostRequest
-	namespaceID              string
-	requiredBindingSetDigest string
-	aggregateDigest          string
+	request         removalHostRequest
+	namespaceID     string
+	fullScopeDigest string
+	aggregateDigest string
 }
 
 func (*frozenRemovalAuthority) CheckRemoval(context.Context, removalHostRequest) (removalHostWitness, error) {
@@ -24,44 +22,18 @@ func (*frozenRemovalAuthority) CheckRemoval(context.Context, removalHostRequest)
 }
 
 func (f *frozenRemovalAuthority) check(ctx context.Context, req removalHostRequest) (string, error) {
-	if f == nil || ctx.Err() != nil || f.request != req || !uuidPattern.MatchString(f.namespaceID) || !reconciliationHash(f.requiredBindingSetDigest) || !reconciliationHash(f.aggregateDigest) {
+	if f == nil || ctx.Err() != nil || f.request != req || !uuidPattern.MatchString(f.namespaceID) || !reconciliationHash(f.fullScopeDigest) || !reconciliationHash(f.aggregateDigest) {
 		return "", ErrStateBlocked
 	}
 	return f.aggregateDigest, nil
 }
 
-func removalBindingSetDigest(bindings []hostRetainedBinding) (string, error) {
-	parts := make([]string, 0, len(bindings))
-	for _, binding := range bindings {
-		encoded, err := marshalState(binding)
-		if err != nil {
-			return "", err
-		}
-		parts = append(parts, string(encoded))
-	}
-	sort.Strings(parts)
-	return digest(append([]string{"ygg.removal.required-bindings.v1"}, parts...)...), nil
-}
-
-func removalAuthorityCovers(records []Receipt, checkoutID, checkoutRef string, host removalHostChecker) bool {
-	if !hostedOpenRemovalBlocked(records, checkoutID) {
-		return true // The separate host guard still requires a positive observation.
-	}
-	frozen, ok := host.(*frozenRemovalAuthority)
-	if !ok || frozen == nil || frozen.request.CheckoutID != checkoutID || frozen.request.CheckoutRef != checkoutRef {
+func removalAuthorityCovers(records []Receipt, checkoutID, checkoutRef string, _ removalHostChecker) bool {
+	if hostedOpenRemovalBlocked(records, checkoutID) {
 		return false
 	}
 	bindings, err := retainedHostBindings(records, checkoutID, checkoutRef)
-	if err != nil || len(bindings) == 0 {
-		return false
-	}
-	for _, binding := range bindings {
-		if binding.Call.RepoID != frozen.request.RepoID || binding.Call.NamespaceID != frozen.namespaceID {
-			return false
-		}
-	}
-	hash, err := removalBindingSetDigest(bindings)
-	return err == nil && hash == frozen.requiredBindingSetDigest && reconciliationHash(frozen.aggregateDigest)
+	return err == nil && len(bindings) == 0
 }
 
 type removalBridgeCapture struct {
@@ -131,26 +103,14 @@ func captureRemovalBridge(ctx context.Context, e Engine, source, operationID str
 	return removalBridgeCapture{ns, raw.Repository, target, raw.Revision, root, bindings}, nil
 }
 
-// All adapter calls are synchronous and occur before a store session or owner
-// exists. Each endpoint must attest its entire target topology at one revision.
-func collectRemovalAuthority(ctx context.Context, e Engine, capture removalBridgeCapture, operationID string, params RemoveParams, catalog *hostCatalog) (*frozenRemovalAuthority, error) {
-	if ctx.Err() != nil || catalog != nil && len(catalog.entries) > 128 {
+// Operator policy is local and exact-parameter-bound, not a host observation.
+// A retained success or unresolved call cannot be cleared by acknowledgement.
+func collectRemovalAuthority(ctx context.Context, e Engine, capture removalBridgeCapture, operationID string, params RemoveParams) (*frozenRemovalAuthority, error) {
+	if ctx.Err() != nil || !removalAuthorityCovers(capture.target.records, capture.target.entry.ID, capture.target.entry.CheckoutRef, nil) || len(capture.bindings) != 0 {
 		return nil, ErrStateBlocked
 	}
 	entry := capture.target.entry
 	req := removalHostRequest{operationID, capture.ns.RepoID, entry.ID, entry.CheckoutRef}
-	knownHash, err := removalBindingSetDigest(capture.bindings)
-	if err != nil {
-		return nil, err
-	}
-	for _, retained := range capture.bindings {
-		if retained.Call.RootIdentityDigest != digest("hosted-open-root", capture.root) {
-			return nil, ErrPlanChanged
-		}
-		if _, err := catalog.resolve(retained.Call.Destination); err != nil {
-			return nil, err
-		}
-	}
 	encoded, err := marshalState(params)
 	if err != nil {
 		return nil, err
@@ -159,99 +119,27 @@ func collectRemovalAuthority(ctx context.Context, e Engine, capture removalBridg
 	if err != nil {
 		return nil, err
 	}
-	profiles, err := catalog.capabilities(ctx)
-	if err != nil {
-		return nil, ErrStateBlocked
-	}
 	namespace, err := marshalState(capture.ns)
 	if err != nil {
 		return nil, err
 	}
-	parts := []string{"ygg.removal.authority.v1", digest(string(namespace)), operationID, capture.ns.RepoID, entry.ID, entry.CheckoutRef, intentHash, digest("removal-root", capture.root), knownHash}
-	for _, profile := range profiles {
-		platform := false
-		for _, supported := range profile.Platforms {
-			platform = platform || supported == runtime.GOOS
-		}
-		if !platform {
-			return nil, ErrStateBlocked
-		}
-		adapter, err := catalog.resolve(profile.Destination)
-		if err != nil {
-			return nil, err
-		}
-		var required []hostRetainedBinding
-		for _, binding := range capture.bindings {
-			if binding.Call.Destination == profile.Destination {
-				if binding.Profile != profile.References {
-					return nil, ErrPlanChanged
-				}
-				required = append(required, binding)
-			}
-		}
-		if len(required) == 0 {
-			required = []hostRetainedBinding{{Call: hostCall{Version: 1, NamespaceID: capture.ns.ID, RepoID: req.RepoID, OperationID: operationID, CheckoutID: req.CheckoutID, CheckoutRef: req.CheckoutRef, Destination: profile.Destination, IntentDigest: intentHash, RootIdentityDigest: digest("removal-root", capture.root)}, Profile: profile.References}}
-		}
-		endpointParts := make([]string, 0, len(required))
-		revision := ""
-		for _, retained := range required {
-			unbound := retained.Binding == (hostBinding{})
-			if ctx.Err() != nil || validateHostCall(retained.Call) != nil || retained.Call.NamespaceID != capture.ns.ID || retained.Call.RepoID != req.RepoID || retained.Call.CheckoutID != req.CheckoutID || retained.Call.CheckoutRef != req.CheckoutRef {
-				return nil, ErrStateBlocked
-			}
-			binding, err := adapter.InspectBinding(ctx, hostBindingRequest{Call: retained.Call})
-			if err != nil || ctx.Err() != nil || validateHostBindingObservation(binding, retained.Call, profile.References) != nil {
-				return nil, ErrStateBlocked
-			}
-			if unbound && binding.State != "absent" || !unbound && (binding.State != "fresh" || binding.Binding == nil || *binding.Binding != retained.Binding) {
-				return nil, ErrOperationBusy
-			}
-			if revision != "" && revision != binding.TopologyRevision {
-				return nil, ErrPlanChanged
-			}
-			revision = binding.TopologyRevision
-			request := hostRemovalRequest{Call: retained.Call, Binding: retained.Binding}
-			observation, err := adapter.CheckRemoval(ctx, request)
-			if err != nil || ctx.Err() != nil || validateHostRemovalObservation(observation, request, profile.References) != nil {
-				return nil, ErrStateBlocked
-			}
-			count := len(required)
-			state := "closed"
-			if unbound {
-				count, state = 0, "unbound"
-			}
-			if observation.State != state || observation.TopologyRevision != revision || observation.BindingCount != count || observation.ExtraTargets {
-				return nil, ErrOperationBusy
-			}
-			proof, err := marshalState(struct {
-				Expected hostRetainedBinding
-				Binding  hostBindingObservation
-				Removal  hostRemovalObservation
-			}{retained, binding, observation})
-			if err != nil {
-				return nil, err
-			}
-			endpointParts = append(endpointParts, string(proof))
-		}
-		sort.Strings(endpointParts)
-		profileData, err := marshalState(canonicalHostProfile(profile))
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, string(profileData), digest(endpointParts...))
+	fullScope := capture.target.recordScopeDigest
+	if !reconciliationHash(fullScope) {
+		return nil, ErrStateBlocked
 	}
+	parts := []string{"ygg.removal.operator-quiescent.v1", digest(string(namespace)), operationID, capture.ns.RepoID, entry.ID, entry.CheckoutRef, intentHash, digest("removal-root", capture.root), fullScope, capture.revision}
 	if ctx.Err() != nil {
 		return nil, ErrStateBlocked
 	}
-	return &frozenRemovalAuthority{request: req, namespaceID: capture.ns.ID, requiredBindingSetDigest: knownHash, aggregateDigest: digest(parts...)}, nil
+	return &frozenRemovalAuthority{request: req, namespaceID: capture.ns.ID, fullScopeDigest: fullScope, aggregateDigest: digest(parts...)}, nil
 }
 
-func (e Engine) reviewRemoval(ctx context.Context, source, operationID string, params RemoveParams, catalog *hostCatalog) (protectedRemovalReview, error) {
-	review, _, err := e.reviewRemovalAuthority(ctx, source, operationID, params, catalog)
+func (e Engine) reviewRemoval(ctx context.Context, source, operationID string, params RemoveParams) (protectedRemovalReview, error) {
+	review, _, err := e.reviewRemovalAuthority(ctx, source, operationID, params)
 	return review, err
 }
 
-func (e Engine) reviewRemovalAuthority(ctx context.Context, source, operationID string, params RemoveParams, catalog *hostCatalog) (protectedRemovalReview, *frozenRemovalAuthority, error) {
+func (e Engine) reviewRemovalAuthority(ctx context.Context, source, operationID string, params RemoveParams) (protectedRemovalReview, *frozenRemovalAuthority, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var zero protectedRemovalReview
@@ -263,7 +151,7 @@ func (e Engine) reviewRemovalAuthority(ctx context.Context, source, operationID 
 	if err != nil {
 		return zero, nil, err
 	}
-	frozen, err := collectRemovalAuthority(ctx, e, before, operationID, params, catalog)
+	frozen, err := collectRemovalAuthority(ctx, e, before, operationID, params)
 	if err != nil {
 		return zero, nil, err
 	}
@@ -284,7 +172,7 @@ func (e Engine) reviewRemovalAuthority(ctx context.Context, source, operationID 
 	return review, frozen, nil
 }
 
-func (e Engine) applyRemoval(ctx context.Context, review protectedRemovalReview, catalog *hostCatalog) (result protectedRemovalResult, resultErr error) {
+func (e Engine) applyRemoval(ctx context.Context, review protectedRemovalReview) (result protectedRemovalResult, resultErr error) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
 	canonical, hash, err := canonicalIntent(review.Intent)
@@ -342,7 +230,7 @@ func (e Engine) applyRemoval(ctx context.Context, review protectedRemovalReview,
 	if strictJSON(canonical.Params, &params) != nil {
 		return result, ErrOperationConflict
 	}
-	fresh, frozen, err := e.reviewRemovalAuthority(ctx, canonical.SourceDir, review.Plan.OperationID, params, catalog)
+	fresh, frozen, err := e.reviewRemovalAuthority(ctx, canonical.SourceDir, review.Plan.OperationID, params)
 	if err != nil {
 		return result, err
 	}

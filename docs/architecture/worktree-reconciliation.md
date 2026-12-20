@@ -14,10 +14,11 @@ The current checkpoint is `reviewed_public_workflow`. The separate
 healthy failed attachment with original consent; reconciliation does not grant it
 authority. Separate [protected removal](worktree-removal.md) has public saved-plan
 routing. Unknown Git/attachment resolution, broader/managed attachment retry,
-owner recovery, production host integration and native macOS qualification remain
+owner recovery and native macOS qualification remain
 outstanding; this is not full lifecycle delivery.
-Mode `host` is a different [host settlement path](worktree-host-presentation.md),
-which can publish a positive original-call result without calling Present.
+Mode `host` is retired: new requests refuse `action_unavailable` before effects.
+Only exact valid [legacy host proof replay](worktree-host-presentation.md) remains
+read-only; no new positive settlement proof is published.
 
 ## API / Interfaces
 

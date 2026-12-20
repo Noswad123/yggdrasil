@@ -17,10 +17,27 @@ type reconciliationScope struct {
 }
 
 func reconciliationReservationFits(records, active int, controlBytes int64) bool {
-	if records < 0 || records > MaxReceiptRecords || active < 0 || active > records || active > MaxActiveRecords || controlBytes < 0 {
+	return preferencesReservationFits(records, active, controlBytes, true)
+}
+
+// New admissions reserve both documents. Existing reservations without a UI
+// document retain the original accounting so migration cannot strand workers.
+func preferencesReservationFits(records, active int, controlBytes int64, reserveUI bool) bool {
+	if records < 0 || records > MaxReceiptRecords || active < 0 || active > records || active > MaxActiveRecords || controlBytes < 0 || controlBytes > MaxLifecycleMetadata {
 		return false
 	}
+	if reserveUI {
+		controlBytes += MaxUIPreferencesBytes
+	}
 	return int64(active)*MaxReceiptBytes <= MaxActiveMetadata && int64(records)*MaxReceiptBytes+MaxRegistryBytes+maxPlacementPreferencesBytes+controlBytes <= MaxLifecycleMetadata
+}
+
+func existingPreferencesReservationFits(ns Namespace, records, active int, controlBytes int64) (bool, error) {
+	_, err := readNamespaceLeaf(ns, presentationPreferencesLeaf, "")
+	if err != nil && err != ErrOperationNotFound {
+		return false, err
+	}
+	return preferencesReservationFits(records, active, controlBytes, err == nil), nil
 }
 
 // readReconciliationScope reads only lifecycle metadata and the retained hook
@@ -63,7 +80,11 @@ func readJoinedOperationScope(ns Namespace, repo Repository, id string) (reconci
 		}
 	}
 	// This is an existing reservation, not fresh admission. Equality is allowed.
-	if !reconciliationReservationFits(len(records), active, int64(len(manifest.Data)+len(pin.Data)+37)) {
+	fits, err := existingPreferencesReservationFits(ns, len(records), active, int64(len(manifest.Data)+len(pin.Data)+37))
+	if err != nil {
+		return reconciliationScope{}, err
+	}
+	if !fits {
 		return reconciliationScope{}, ErrCapacityExceeded
 	}
 	if !found {

@@ -20,26 +20,88 @@ requires manual snapshots (imports and restores also create checkpoints).
 
 A separate **reviewed lifecycle workflow** provides `ygg capabilities --json`,
 `worktree list`, directory-only `worktree open`, historical inspection, and strict
-saved-plan CLI/JSON create/remove, hosted open, retry and reconciliation.
+saved-plan CLI/JSON native create/remove, attachment retry and observation-only
+reconciliation.
 Apply requires the complete reviewed plan and original operation UUID; stage actions
 also require a distinct explicit attempt UUID. Replay returns history, never resumes
 effects or refreshes private consent. Creation can use bounded guarded attachment;
 normal removal requires registered creation lineage and protection/loss checks.
-**No production host adapter or default launch is configured.** Hosted open requires
-qualified creation or registration lineage. Explicit reviewed hosted open can
-[register an existing main, linked or detached checkout](docs/architecture/worktree-registration.md)
-on apply, but only with positive private-store absence; registration is metadata-only,
-not Git creation, attachment consent or deletion authority. A separate remove mode
+**Host execution and fresh hosted registration are retired.** The catalog, adapter
+interface and executors are removed; shared presentation fields decode old intent
+only. New JSON host requests refuse with `action_unavailable` before effects and
+without fallback; CLI host flags are unknown usage errors. Standalone Open is a
+read-only directory result with no operation/apply flags. Valid exact legacy replay
+and joined inspection remain read-only; missing presentation children never resume.
+[Historical registration](docs/architecture/worktree-registration.md) remains typed
+metadata-only adoption, not native-created provenance or deletion authority.
+A separate remove mode
 supports [provenance-qualified leftover recovery](docs/architecture/worktree-leftover-recovery.md)
 for a still-Git-registered linked checkout with a durable settled-create witness,
 not arbitrary orphan cleanup or destructive reconciliation.
-No-host removal with no known binding accepts operator quiescence, but runtime
-visibility remains unverified: this is not proof of no writers. Known/unknown binding
-history cannot be bypassed by omitting a host or using force. Previews reserve nothing.
+No-host removal with no blocking host history uses a full-scope operator-quiescence
+proof, but runtime visibility remains unverified: this is not proof of no writers.
+Known successful or unresolved host history remains a removal blocker forever
+with this binary; force, acknowledgement
+and provider absence are not closure. Validated settled failed/no-effect history
+clears only that host component; all native guards still apply. Previews reserve nothing.
 See the [lifecycle contract and examples](docs/architecture/worktree-checkpoint.md)
 and [documentation index](docs/index.md). Existing private-file commands retain
 their apply-by-default behavior. ARC-0047 is not declared complete; native macOS,
 minimum Go 1.23 and installed acceptance are not qualified.
+
+An initial **standalone terminal UI** is available with
+`ygg -C /path/to/source worktree ui` (optional global `--data-root` and
+`--state-root`). It requires interactive input/output terminals and has no `--json`
+mode; use `worktree list --json` or `worktree api` for automation. It browses one
+source at a time and offers directory-only Open, explicitly reviewed native
+create/remove, and Recovery limited to attachment retry or observation-only
+reconciliation, without a host provider or terminal launch. The compact, human-first
+display uses aligned branch/path rows and a separated, full-width metadata block
+toward the bottom, with explicit Catppuccin Mocha colors and
+Vim-like Normal/Insert modes. `j`/`k` navigate, `/` searches the loaded page, `s`
+edits the source, `n` opens Create, `o` opens a directory result, and `d` opens
+Remove without applying. `R` from inventory/results opens Recovery without a call;
+enter the original operation UUID after restart. Recovery uses `i`/`a` to edit,
+uppercase `I` to inspect read-only, Space to choose Observe (default) or Retry
+attachment, and `p` to preview. Native eligibility checks may refuse either choice.
+Observe records metadata only; unknown execution stays unknown. Retry uses original
+consent for a known clean failed attachment, never rerunning Git/hooks or create/delete.
+`v` reveals bounded, scrollable full native evidence;
+raw JSON is not the default. Review defaults to Back: Normal-mode `y` explicitly
+applies, `n`/Esc goes Back, and Enter never applies. `q` waits for owned work before
+closing; Ctrl+C requests cooperative cancellation and still joins that work.
+Normal `S` opens local Settings, `L` opens the selected checkout's label field,
+and `J`/`K` draft order on the loaded, unfiltered page. Settings `p` reviews
+placement; uppercase `P` reviews labels/order. Only `y` in Settings Review saves
+that one document; Enter never saves. Blank placement explicitly restores sibling
+defaults for future creates, moving nothing. Labels/order are presentation only,
+including for ordinary Git main/linked checkouts; they grant no adoption or deletion
+authority. See [preferences and Settings](docs/architecture/worktree-preferences.md)
+and [standalone UI controls and boundaries](docs/architecture/worktree-ui.md).
+This describes **current source UI work in progress, not an installed update**.
+Kitsune's approved role is terminal-only: cwd, argv, TTY and exit status. The user
+confirmed the existing generic Prefix+`y` zoomed-pane launch works; no custom host
+adapter or pane/tab/workspace API is needed, and the ARC-0049 Yggdrasil dependency
+is cancelled. Retained host codecs/readers preserve history without runtime authority;
+registry v1/v2 origins, tombstones and capacity remain unchanged, with no migration,
+rewrites, data erasure or stale-lock breaking. Settings are Yggdrasil-local, not Kit
+projection; groups remain unimplemented. An inert `host: unknown` label is uncertainty,
+not a live classifier.
+
+**Historical preferences evidence (not host-cleanup qualification):** full Linux
+regression, preference/ownership race checks and UI/CLI race checks passed.
+Owned Linux PTYs verified label persistence/reload, separate placement and page-order
+Saves with terminal restoration and no Git/private-store effects. Darwin CLI/UI/
+domain test binaries cross-compile (not native execution).
+Earlier UI/Recovery race, Darwin compile-only and Linux PTY evidence is historical,
+not qualification of Settings. Observation recording success is not execution
+recovery; unknown receipt phases remain visible. No additional dependencies,
+installation, native macOS, minimum Go 1.23 or full-ticket qualification is claimed.
+Current host-cleanup gates passed in the main owner's run: full six-package
+`make check`, full six-package instrumented race checks and Darwin arm64 CLI/core/UI/
+store test-binary cross-compilation (compile-only). These do not qualify native
+macOS, minimum Go 1.23, human/installed acceptance or full ARC-0047/0048 completion.
+Exact evidence stays in the canonical ticket; see the [documentation status](docs/index.md).
 
 The goal is disposable source checkouts without repeated copying of private
 configuration. Application startup, authentication, dependency installation, and
@@ -168,9 +230,11 @@ successful mapping saves use `version: 2`, `source_common_dir`, and
 Version 1 `managed_paths` remain readable as file mappings; read-only operations
 do not migrate configuration. Old file snapshots remain restorable. Older binaries
 that support only version 1 refuse version 2 stores. Manage mappings through the
-CLI, not manual edits. The implementation uses Go's standard library plus `golang.org/x/text`
-for Unicode-normalization-safe ownership checks. The private Git repository is
-initialized with no remotes or template hooks; private-store Git operations disable
+CLI, not manual edits. Alongside Go's standard library, `golang.org/x/text` supports
+Unicode-normalization-safe ownership checks. The standalone UI uses tcell v2.8.1,
+`golang.org/x/term` for terminal checks and `go-runewidth` for cell geometry; see its
+[architecture](docs/architecture/worktree-ui.md#api--interfaces). The private Git
+repository is initialized with no remotes or template hooks; private-store Git operations disable
 hooks. The separate reviewed lifecycle creator preserves configured native hooks.
 
 ## Example usage

@@ -195,9 +195,10 @@ Separate public saved-plan [observation-only reconciliation](worktree-reconcilia
 uses original initialized consent only for explicit clean, healthy no-effect
 failures; managed/nil/partial retry and positive/unknown-phase reconciliation or
 owner recovery remain outside this seam. [Protected removal](worktree-removal.md)
-now has public saved-plan routing and a lease-free generic host bridge, not
-production host integration. Host reconciliation has its own positive-settlement
-contract; it does not resolve Git/attachment uncertainty.
+has public saved-plan routing and a full-scope operator-quiescence proof, not
+synthetic host closure. Host execution/reconciliation publication is retired;
+retained success/unresolved history remains fenced, and no Git/attachment
+uncertainty is resolved by host-history inspection.
 Historical checkpoint evidence: Linux actual-binary fixtures, full `make check`
 and instrumented race checks passed before the latest public wiring;
 Darwin arm64 cross-builds were compile-only. For current Linux qualification and

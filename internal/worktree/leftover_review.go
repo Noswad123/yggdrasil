@@ -48,18 +48,18 @@ func selectLeftoverTarget(ctx context.Context, roots Engine, ns Namespace, raw S
 
 type leftoverRemovalReview = protectedRemovalReview
 
-func (e Engine) reviewLeftoverRemoval(ctx context.Context, source, operationID string, params RemoveParams, catalog *hostCatalog) (leftoverRemovalReview, error) {
+func (e Engine) reviewLeftoverRemoval(ctx context.Context, source, operationID string, params RemoveParams) (leftoverRemovalReview, error) {
 	if params.Mode != "recover_leftover" {
 		return leftoverRemovalReview{}, ErrOperationConflict
 	}
-	return e.reviewRemoval(ctx, source, operationID, params, catalog)
+	return e.reviewRemoval(ctx, source, operationID, params)
 }
 
-func (e Engine) applyLeftoverRemoval(ctx context.Context, review leftoverRemovalReview, catalog *hostCatalog) (protectedRemovalResult, error) {
+func (e Engine) applyLeftoverRemoval(ctx context.Context, review leftoverRemovalReview) (protectedRemovalResult, error) {
 	if review.SettledCreateDigest == "" || review.Plan.Mode != "recover_leftover" {
 		return protectedRemovalResult{}, ErrOperationConflict
 	}
-	return e.applyRemoval(ctx, review, catalog)
+	return e.applyRemoval(ctx, review)
 }
 
 func captureLeftoverRemovalBridge(ctx context.Context, e Engine, ns Namespace, raw Snapshot, registry RegistryState, records []Receipt, params RemoveParams) (removalBridgeCapture, error) {

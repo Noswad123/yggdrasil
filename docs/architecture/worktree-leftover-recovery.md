@@ -47,10 +47,13 @@ and root/admin/Git absence plus branch/canonical-preservation facts.
    A live lifecycle entry may be absent or exactly the original pre-ACK publication;
    the proposal is never temporarily adopted as a new live entry.
 2. Reuse normal protected removal: original-consent private protection, dirty/index
-   loss policy, surviving source and lease-free host authority. Force discloses only
-   supported ordinary dirty loss; it cannot bypass private or host guards. With no
-   catalog and no known binding, operator quiescence still leaves runtime visibility
-   unverified, not proof of no writers. All host IPC occurs outside all leases.
+   loss policy, surviving source and full-scope operator-quiescence proof. Force
+   discloses only supported ordinary dirty loss; it cannot bypass private or host
+   history guards. Known successful/unresolved host history blocks removal forever
+   with this binary; provider absence or acknowledgement is not closure. Validated
+   settled failed/no-effect history clears only the host component. Runtime visibility
+   remains unverified, not proof of no writers; no host IPC or synthetic closure
+   attestation is used.
 3. Revalidate scope and persist typed prepared then pending-Git child **before** the
    one-shot owned `git worktree remove [--force] -- <exact-reviewed-path>`. Reuse the
    exact-root absence permit; no shared-data deletion, branch deletion, recursive
@@ -66,7 +69,11 @@ and root/admin/Git absence plus branch/canonical-preservation facts.
    cannot do so, and this is not stale physical-lock recovery.
 6. Historical public replies join the child, origin proof and exact tombstone through
    a coherent retained scope. Missing/corrupt relations refuse or report unknown,
-   without supplying a recovery-origin success claim. Replay never deletes again
+    without supplying a recovery-origin success claim. Native plain replay keeps
+    unknown disposition and the last confirmed child when the recovery join is
+    broken; retained regression coverage passed in the
+    [current validation](../index.md#current-host-cleanup-validation).
+    Replay never deletes again
    or requalifies a newly appearing target for deletion.
 
 ## Edge Cases
@@ -85,7 +92,7 @@ and root/admin/Git absence plus branch/canonical-preservation facts.
   including booleans, cannot be omitted/null; strict unknown/duplicate/schema and
   maximum count/byte checks remain. Reservation is not a guarantee of disk/sync success.
 - Broader unknown Git/attachment resolution, owner takeover, initialized-store
-  adoption and production host integration remain unsupported. Cooperative process
+  adoption remain unsupported; host execution is retired. Cooperative process
   settlement is not a sandbox or universal descendant-quiescence guarantee.
 
 ## Example usage

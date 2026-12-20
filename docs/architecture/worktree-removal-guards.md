@@ -3,15 +3,15 @@
 ## Overview
 
 This page describes the **read-only guard/review boundary**. Store protection,
-Git-loss observation and a trusted host-check interface feed an internal read-only
+Git-loss observation and full-scope operator-quiescence proof feed an internal read-only
 review. The in-memory result now feeds the separate [internal removal coordinator](worktree-removal.md),
 which owns typed publication, exact expected absence and real owned-fixture Git
 removal. Review alone persists nothing and grants no deletion permission.
 
 Public remove preview/apply now use this protected review through the Engine's
-lease-free generic host bridge. The earlier weaker `removePreview` helper is not
+lease-free operator-proof capture. The earlier weaker `removePreview` helper is not
 the public safety boundary. Checkpoint `reviewed_public_workflow` enables strict
-saved-plan removal; production host adapters remain absent. See the
+saved-plan removal; host execution is retired. See the
 [public contract](worktree-checkpoint.md).
 
 ## API / Interfaces
@@ -92,27 +92,24 @@ and bounds combined stdout/stderr. It does not make repository configuration
 immutable. Loss observation has a ten-second ceiling and the existing 4,096-probe
 filesystem budget; phases do not obtain fresh deadline allowances.
 
-### Trusted host authority
+### Operator proof and retained host fences
 
-`removalHostChecker.CheckRemoval(ctx, request)` is a trusted in-process read-only
-interface, not a decoder of serialized operator permission. It exposes no stop or
-close operation. The request binds operation UUID, repository ID, checkout UUID
-and checkout reference. The version-1 witness must match all four and provide
-`HostInstance`, `BindingRevision`, `State` and a binding count:
+The Engine's [full-scope proof](worktree-removal.md#full-scope-operator-quiescence-proof)
+binds namespace, operation/original intent, repository, checkout/ref/root, complete
+joined receipt scope and inventory revision outside owner/private leases. It is a
+process-local operator-policy proof, not serialized permission or an invented
+`closed`/`unbound` host attestation. Repeated review/apply must preserve the exact
+digest. No adapter, catalog or network call remains.
 
-- `unbound`: exactly zero bindings;
-- `closed`: 1–128 bindings, covering the entire target topology with no extra bindings.
-
-This legacy checker rejects nil/default authority, errors, unavailable/unknown/open
-state and stale/wrong-target evidence. Repeated checks must have the same digest.
-The Engine's [generic removal bridge](worktree-removal.md#lease-free-generic-host-bridge)
-collects actual catalog capability/binding/closed-or-unbound topology attestations
-outside all leases and supplies a frozen correlated digest to the held-owner core.
-Known bindings require complete exact coverage; unknown retained history refuses.
-No host or force can bypass those facts. With no catalog **and no known binding**,
-operator-quiescent removal is allowed with runtime visibility explicitly unverified,
-not proof of no writers. Inventory `Host: "unknown"` and operator acknowledgement
-are never synthetic host closure. Current adapters remain synthetic fixtures only.
+The legacy `removalHostChecker` interface is not a public provider seam. The Engine
+uses the frozen object's separate local check; its `CheckRemoval` method returns
+no host witness. Independent all-history checks mean no checker can bypass known
+successful or unresolved host history: **those records block removal forever with
+this binary**. Force, acknowledgement and provider absence do not establish closure.
+Validated settled failed/no-effect history clears only the host component, after
+which all native guards still apply. Runtime visibility remains unverified;
+inventory `Host: "unknown"` can be an inert uncertainty label, never a live
+classifier or proof of stopped writers.
 
 ## Data Flow
 
@@ -131,8 +128,8 @@ creates no operation record.
    conflicts refuse. Nested checkouts, protected-root/source overlaps also refuse;
    the selected source must survive outside the target.
 3. Read and pin the receipt/registry reconciliation scope. Check hook availability,
-   trusted host authority, target repository and root identity. Use the original
-   private consent/data root, never a fresh capture.
+   frozen operator proof, retained host history, target repository and root identity.
+   Use the original private consent/data root, never a fresh capture.
 4. Observe protection and loss, then repeat protection, loss and host checks. Recheck
    scope/file identity, inventory/repository revision and target root identity;
    drift refuses rather than returning partial authority.
@@ -175,7 +172,7 @@ performed no tests or builds.
 
 Public preview is described in [protected removal](worktree-removal.md#example-usage).
 Internally, a healthy held ledger can review a fresh operation
-UUID and current `RemoveParams` using a trusted synthetic host checker. Clean
+UUID and current `RemoveParams` using the exact frozen operator proof. Clean
 approved private links yield no ordinary loss; an ordinary changed file requires
 `Force`, while an unrelated ignored directory still refuses with force. Success
 returns only an in-memory review and leaves the checkout, private store, receipt
@@ -188,7 +185,7 @@ and registry unchanged. Only separate explicit saved-plan apply can delete.
 - [`internal/worktree/removal_review.go`](../../internal/worktree/removal_review.go): Git loss/index policy and host witness contract.
 - [`internal/worktree/removal_admission.go`](../../internal/worktree/removal_admission.go): already-owned read-only review.
 - [`internal/worktree/inventory.go`](../../internal/worktree/inventory.go): discovery and `readGitInput` delegation.
-- [`internal/worktree/removal_bridge.go`](../../internal/worktree/removal_bridge.go): lease-free attestations, frozen authority and Engine review/apply.
+- [`internal/worktree/removal_bridge.go`](../../internal/worktree/removal_bridge.go): full-scope operator proof, history fences and Engine review/apply.
 - [`internal/worktree/contract.go`](../../internal/worktree/contract.go) and [`public_workflow.go`](../../internal/worktree/public_workflow.go): closed request/plan types and public protected preview/apply.
 - [Ownership/receipt kernel](worktree-ownership.md), [registry/internal creation](worktree-create.md) and [guarded attachment](worktree-attachment.md): retained ownership, provenance and consent boundaries.
 

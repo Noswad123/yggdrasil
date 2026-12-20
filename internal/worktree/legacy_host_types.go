@@ -1,35 +1,15 @@
 package worktree
 
 import (
-	"context"
 	"encoding/json"
-	"path/filepath"
-	"reflect"
-	"sort"
 	"strings"
 )
 
 const maxHostResultBytes = 4096
 
-// hostAdapter is an explicitly injected, cooperative in-process contract, not a
-// provider wire protocol. Callers MUST release owner/private leases before every
-// adapter call. They own cancellation and must not abandon timeout goroutines.
-// Only registered, ready checkouts may be presented, in an explicit mode. Callers must
-// check platform support and hostPresentationResultFits before Present. Errors,
-// canceled calls and malformed replies are normalized by the caller to unknown
-// with the expected call; they never grant retry or removal authority.
-// Settled failed/none is a permanent, atomic, idempotent fence on the original
-// Call, including Present arriving AFTER InspectPresentation returns. An absent
-// binding or a momentarily idle invoker is NOT settlement. Adapters must close or
-// tombstone that call identity before reporting failed/none; no owner epoch can
-// provide this external-effect guarantee on their behalf.
-type hostAdapter interface {
-	Capabilities(context.Context, hostDestination) (hostCapabilities, error)
-	InspectBinding(context.Context, hostBindingRequest) (hostBindingObservation, error)
-	Present(context.Context, hostPresentRequest) (hostPresentationReply, error)
-	InspectPresentation(context.Context, hostPresentationRequest) (hostPresentationObservation, error)
-	CheckRemoval(context.Context, hostRemovalRequest) (hostRemovalObservation, error)
-}
+// These closed codecs describe retained evidence only. There is no host executor,
+// adapter registration, or runtime API consumer. Opaque runtime references here
+// are historical data and never authority to contact or stop another application.
 
 type hostDestination struct {
 	AdapterID    string `json:"adapter_id"`
@@ -93,14 +73,6 @@ type hostBindingObservation struct {
 	Binding          *hostBinding `json:"binding,omitempty"`
 }
 
-type hostPresentRequest struct {
-	Call                     hostCall     `json:"call"`
-	Path                     string       `json:"path"`
-	Mode                     string       `json:"mode"`
-	ExpectedTopologyRevision string       `json:"expected_topology_revision"`
-	ExpectedBinding          *hostBinding `json:"expected_binding,omitempty"`
-}
-
 type hostPresentationReply struct {
 	Version int          `json:"version"`
 	Call    hostCall     `json:"call"`
@@ -136,92 +108,6 @@ type hostRemovalObservation struct {
 	TopologyRevision string      `json:"topology_revision"`
 	BindingCount     int         `json:"binding_count"`
 	ExtraTargets     bool        `json:"extra_targets"`
-}
-
-type hostEndpoint struct {
-	Destination hostDestination
-	Adapter     hostAdapter
-}
-
-// The map is constructed once and never mutated. Keys omit incarnation so a
-// replaced host can be distinguished from a missing endpoint, without fallback.
-type hostCatalog struct {
-	entries map[[2]string]hostEndpoint
-}
-
-func newHostCatalog(entries []hostEndpoint) (*hostCatalog, error) {
-	if len(entries) > 128 {
-		return nil, ErrCapacityExceeded
-	}
-	c := &hostCatalog{entries: make(map[[2]string]hostEndpoint, len(entries))}
-	for _, entry := range entries {
-		if !validHostDestination(entry.Destination) || entry.Adapter == nil {
-			return nil, ErrStateBlocked
-		}
-		v := reflect.ValueOf(entry.Adapter)
-		switch v.Kind() {
-		case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-			if v.IsNil() {
-				return nil, ErrStateBlocked
-			}
-		}
-		key := [2]string{entry.Destination.AdapterID, entry.Destination.EndpointID}
-		if _, exists := c.entries[key]; exists {
-			return nil, ErrStateBlocked
-		}
-		c.entries[key] = entry
-	}
-	return c, nil
-}
-
-func (c *hostCatalog) resolve(dest hostDestination) (hostAdapter, error) {
-	if c == nil || !validHostDestination(dest) {
-		return nil, ErrStateBlocked
-	}
-	entry, ok := c.entries[[2]string{dest.AdapterID, dest.EndpointID}]
-	if !ok {
-		return nil, ErrStateBlocked
-	}
-	if entry.Destination != dest {
-		return nil, ErrPlanChanged
-	}
-	return entry.Adapter, nil
-}
-
-// capabilities must also be called outside all owner/private leases. There is
-// no ambient discovery, selection, provider default or shared capability update.
-func (c *hostCatalog) capabilities(ctx context.Context) ([]hostCapabilities, error) {
-	result := make([]hostCapabilities, 0)
-	if c == nil {
-		return result, nil
-	}
-	keys := make([][2]string, 0, len(c.entries))
-	for key := range c.entries {
-		keys = append(keys, key)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		return keys[i][0] < keys[j][0] || keys[i][0] == keys[j][0] && keys[i][1] < keys[j][1]
-	})
-	for _, key := range keys {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		entry := c.entries[key]
-		caps, err := entry.Adapter.Capabilities(ctx, entry.Destination)
-		if err != nil {
-			return nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if err := validateHostCapabilities(caps, entry.Destination); err != nil {
-			return nil, err
-		}
-		caps.Platforms = append([]string(nil), caps.Platforms...)
-		caps.Modes = append([]string(nil), caps.Modes...)
-		result = append(result, caps)
-	}
-	return result, nil
 }
 
 func hostToken(s string, max int) bool {
@@ -266,31 +152,6 @@ func validateHostCapabilities(caps hostCapabilities, expectedDest hostDestinatio
 
 func validateHostCall(call hostCall) error {
 	if call.Version != 1 || !validHostDestination(call.Destination) || !uuidPattern.MatchString(call.NamespaceID) || !uuidPattern.MatchString(call.OperationID) || !uuidPattern.MatchString(call.CheckoutID) || !reconciliationHash(call.RepoID) || !reconciliationHash(call.CheckoutRef) || !reconciliationHash(call.IntentDigest) || !reconciliationHash(call.RootIdentityDigest) {
-		return ErrStateBlocked
-	}
-	return nil
-}
-
-func validateHostPresentRequest(req hostPresentRequest) error {
-	if validateHostCall(req.Call) != nil || !validPathInput(req.Path) || filepath.Clean(req.Path) != req.Path || !hostToken(req.ExpectedTopologyRevision, 128) {
-		return ErrStateBlocked
-	}
-	switch req.Mode {
-	case "create":
-		if req.ExpectedBinding != nil {
-			return ErrStateBlocked
-		}
-	case "reuse":
-		if req.ExpectedBinding == nil || req.ExpectedBinding.Destination != req.Call.Destination || !hostToken(req.ExpectedBinding.AssociationRevision, 128) {
-			return ErrStateBlocked
-		}
-		refs := req.ExpectedBinding.References
-		for _, ref := range []string{refs.Workspace, refs.Tab, refs.Pane, refs.Terminal, refs.RuntimeGeneration} {
-			if ref != "" && !hostToken(ref, 128) {
-				return ErrStateBlocked
-			}
-		}
-	default:
 		return ErrStateBlocked
 	}
 	return nil

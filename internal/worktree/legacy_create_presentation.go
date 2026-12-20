@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"reflect"
-	"runtime"
 	"time"
 )
 
@@ -32,34 +31,6 @@ func validCreatePresentationOrigin(o createPresentationOrigin) bool {
 func combinedCreate(r Receipt) bool {
 	var p CreateParams
 	return r.Intent.Action == "create" && strictJSON(r.Intent.Params, &p) == nil && p.Presentation != nil
-}
-
-// Capability preflight runs before Git, outside owner/store leases. Checkout
-// binding qualification requires the actual created identity and happens later.
-func (e Engine) preflightCreatePresentation(ctx context.Context, p *PresentationParams) error {
-	if p == nil {
-		return nil
-	}
-	if !validCreatePresentationChoices(p) {
-		return ErrOperationConflict
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	d := hostDestination{p.AdapterID, p.EndpointID, p.HostInstance}
-	a, err := e.hosts.resolve(d)
-	if err != nil {
-		return err
-	}
-	c, err := a.Capabilities(ctx, d)
-	if err != nil || ctx.Err() != nil || validateHostCapabilities(c, d) != nil || !hostModeSupported(c, "create") {
-		return ErrStateBlocked
-	}
-	for _, platform := range c.Platforms {
-		if platform == runtime.GOOS {
-			return nil
-		}
-	}
-	return ErrStateBlocked
 }
 
 func validCreatePresentationChoices(p *PresentationParams) bool {
@@ -232,7 +203,7 @@ func (e Engine) readCreatePresentation(ctx context.Context, source, id string, s
 
 func (e Engine) combinedCreateReply(ctx context.Context, req Request, expected Receipt, historical bool, code string) Response {
 	parent, child, err := e.readCreatePresentation(ctx, req.SourceDir, expected.OperationID)
-	if err != nil || parent.IntentDigest != expected.IntentDigest {
+	if err != nil || !reflect.DeepEqual(parent, expected) {
 		r := createReceiptReply(req, expected, historical, "state_blocked")
 		r.Disposition = "unknown"
 		return r
@@ -246,7 +217,7 @@ func (e Engine) combinedCreateReply(ctx context.Context, req Request, expected R
 		if r.Disposition == "succeeded" {
 			r.Disposition = "partial"
 			if r.Error == nil {
-				r.Error = &Error{"presentation_not_attempted", "Git/attachment evidence retained; presentation requires explicit reviewed retry"}
+				r.Error = &Error{"presentation_not_attempted", "Git/attachment evidence retained; inspect required; host execution is retired"}
 			}
 		}
 	} else {
@@ -259,44 +230,8 @@ func (e Engine) combinedCreateReply(ctx context.Context, req Request, expected R
 	return r
 }
 
-func (e Engine) continueCreatePresentation(ctx context.Context, req Request, reply Response) Response {
-	if reply.Receipt == nil || !combinedCreate(*reply.Receipt) {
-		return reply
-	}
-	parent := *reply.Receipt
-	if !reply.Historical && reply.Disposition == "succeeded" && reply.Error == nil && parent.ErrorCode == "" && hostedOpenParentReady(parent) {
-		var p CreateParams
-		if strictJSON(parent.Intent.Params, &p) != nil {
-			return e.combinedCreateReply(ctx, req, parent, false, "state_blocked")
-		}
-		id := createPresentationID(parent.OperationID)
-		o := &createPresentationOrigin{1, parent.OperationID, id, id}
-		d := hostDestination{p.Presentation.AdapterID, p.Presentation.EndpointID, p.Presentation.HostInstance}
-		review, err := e.reviewHostedSelection(ctx, req.SourceDir, id, parent.CheckoutID, d, e.hosts, hostedOpenSelection{Mode: "create", CreateOrigin: o})
-		if err == nil {
-			_, err = e.applyHostedOpen(ctx, review, e.hosts)
-		}
-		if err != nil {
-			// Git already happened. Capacity or qualification failure here is
-			// partial/unknown, never a refusal or a fabricated failed child.
-			code := createStateError(req, err).Error.Code
-			r := e.combinedCreateReply(ctx, req, parent, false, code)
-			if r.PresentationReceipt != nil {
-				r.Disposition = "unknown"
-			}
-			return r
-		}
-	}
-	result := e.combinedCreateReply(ctx, req, parent, reply.Historical, "")
-	if reply.Disposition == "unknown" {
-		result.Disposition, result.Error = reply.Disposition, reply.Error
-	}
-	result.Checkout = reply.Checkout
-	return result
-}
-
 func (e Engine) publicHostTarget(ctx context.Context, req Request) (string, *Receipt, error) {
-	r, err := InspectOperation(ctx, e, req.SourceDir, req.OperationID)
+	r, err := e.readHistoricalOperation(ctx, req.SourceDir, req.OperationID)
 	if err == nil && r.Intent.Action == registerExistingAction {
 		selection := createPresentationSelection{}
 		if req.Action == "operation.reconcile" {
@@ -328,67 +263,17 @@ func (e Engine) publicHostTarget(ctx context.Context, req Request) (string, *Rec
 	return child.OperationID, &parent, nil
 }
 
-func (e Engine) reviewPublicHostRetry(ctx context.Context, req Request) (hostedOpenReview, error) {
-	// A retained attempt is selected before today's leaf, readiness or adapter.
-	// A completed retry must not become a new retry of itself on preview replay.
-	retained, lookupErr := InspectOperation(ctx, e, req.SourceDir, req.AttemptID)
-	if lookupErr == nil {
-		p, err := decodeHostedOpenParams(retained.Intent)
-		if err != nil || !publicCreateHostRetryMatches(p, req) || !e.publicIntentRoots(req, retained.Intent) || retained.HostedOpen == nil {
-			return hostedOpenReview{}, ErrOperationConflict
-		}
-		if p.RegistrationOrigin != "" {
-			_, observed, err := e.readRegistrationPresentation(ctx, req.SourceDir, req.OperationID, createPresentationSelection{StageID: req.AttemptID})
-			if err != nil || observed == nil || observed.IntentDigest != retained.IntentDigest {
-				return hostedOpenReview{}, ErrOperationConflict
-			}
-			return hostedOpenReview{Intent: observed.Intent, Plan: observed.Plan, Evidence: *observed.HostedOpen}, nil
-		}
-		if p.CreateOrigin == nil {
-			return e.reviewHostedRetry(ctx, req.SourceDir, req.AttemptID, req.OperationID, e.hosts)
-		}
-		_, observed, err := e.readCreatePresentation(ctx, req.SourceDir, req.OperationID, createPresentationSelection{StageID: req.AttemptID})
-		if err != nil {
-			return hostedOpenReview{}, err
-		}
-		if observed == nil || observed.IntentDigest != retained.IntentDigest {
-			return hostedOpenReview{}, ErrOperationConflict
-		}
-		retained = *observed
-		return hostedOpenReview{Intent: retained.Intent, Plan: retained.Plan, Evidence: *retained.HostedOpen}, nil
-	}
-	if lookupErr != ErrOperationNotFound {
-		return hostedOpenReview{}, lookupErr
-	}
-	id, parent, err := e.publicHostTarget(ctx, req)
-	if err != nil {
-		return hostedOpenReview{}, err
-	}
-	if id != "" {
-		return e.reviewHostedRetry(ctx, req.SourceDir, req.AttemptID, id, e.hosts)
-	}
-	if parent == nil || !hostedOpenParentReady(*parent) || parent.ErrorCode != "" || req.AttemptID == createPresentationID(parent.OperationID) {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	var p CreateParams
-	if strictJSON(parent.Intent.Params, &p) != nil || !validCreatePresentationChoices(p.Presentation) {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	o := &createPresentationOrigin{1, parent.OperationID, createPresentationID(parent.OperationID), req.AttemptID}
-	d := hostDestination{p.Presentation.AdapterID, p.Presentation.EndpointID, p.Presentation.HostInstance}
-	return e.reviewHostedSelection(ctx, req.SourceDir, req.AttemptID, parent.CheckoutID, d, e.hosts, hostedOpenSelection{Mode: "create", CreateOrigin: o})
-}
-
 func publicCreateHostRetryMatches(p hostedOpenParams, req Request) bool {
 	return p.RegistrationOrigin == req.OperationID && p.RetryOfOperationID != "" || p.RetryOfOperationID == req.OperationID && p.CreateOrigin == nil || p.CreateOrigin != nil && p.CreateOrigin.CreateOperationID == req.OperationID && (p.RetryOfOperationID != "" || p.CreateOrigin.AdmissionOperationID == req.AttemptID && p.CreateOrigin.AdmissionOperationID != p.CreateOrigin.StageOperationID)
 }
 
+// Composition must retain the validated revision and proof, not just its intent.
 func (e Engine) publicHostStageReply(ctx context.Context, req Request, record *Receipt, historical bool, err error) Response {
 	if record != nil && record.Intent.Action == hostedOpenAction {
 		p, decodeErr := decodeHostedOpenParams(record.Intent)
 		if decodeErr == nil && p.RegistrationOrigin == req.OperationID {
 			parent, observed, readErr := e.readRegistrationPresentation(ctx, req.SourceDir, req.OperationID, createPresentationSelection{StageID: record.OperationID})
-			if readErr != nil || observed == nil || observed.IntentDigest != record.IntentDigest {
+			if readErr != nil || observed == nil || !reflect.DeepEqual(*observed, *record) {
 				r := publicReceiptReply(req, record, historical, ErrStateBlocked)
 				r.Receipt, r.Phases, r.PresentationReceipt = nil, nil, record
 				return r
@@ -397,7 +282,7 @@ func (e Engine) publicHostStageReply(ctx context.Context, req Request, record *R
 		}
 		if decodeErr == nil && p.CreateOrigin != nil && p.CreateOrigin.CreateOperationID == req.OperationID {
 			parent, observed, readErr := e.readCreatePresentation(ctx, req.SourceDir, req.OperationID, createPresentationSelection{StageID: record.OperationID})
-			if readErr != nil || observed == nil || observed.IntentDigest != record.IntentDigest {
+			if readErr != nil || observed == nil || !reflect.DeepEqual(*observed, *record) {
 				if readErr == nil {
 					readErr = ErrStateBlocked
 				}

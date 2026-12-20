@@ -9,33 +9,6 @@ type publicHostedIntent struct {
 	Params OpenParams `json:"params"`
 }
 
-func bindPublicHostedIntent(review hostedOpenReview, original *publicHostedIntent) (hostedOpenReview, error) {
-	if original == nil {
-		return review, nil
-	}
-	p, err := decodeHostedOpenParams(review.Intent)
-	if err != nil || original.Action != "open" || p.RetryOfOperationID != "" || !publicHostedResolvedChoicesMatch(original.Params, p, review.Plan) {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	// Freeze caller-owned pointers before retaining them in the review.
-	data, err := marshalState(original)
-	var frozen publicHostedIntent
-	if err != nil || completePublicJSON(data, &frozen) != nil {
-		return hostedOpenReview{}, ErrOperationConflict
-	}
-	p.Public = &frozen
-	review.Intent.Params, err = marshalState(p)
-	if err != nil {
-		return hostedOpenReview{}, err
-	}
-	review.Intent, review.Plan.OriginalIntentDigest, err = canonicalIntent(review.Intent)
-	if err != nil {
-		return hostedOpenReview{}, err
-	}
-	review.Plan.Digest, err = planDigest(review.Plan)
-	return review, err
-}
-
 func publicHostedResolvedChoicesMatch(p OpenParams, internal hostedOpenParams, plan Plan) bool {
 	if p.Presentation == nil {
 		return false

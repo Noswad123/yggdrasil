@@ -422,11 +422,10 @@ type removalHostWitness struct {
 	BindingCount                                 int
 }
 
-// removalHostChecker is a trusted, in-process authority producer, not a decoder
-// of user-provided/serialized permission. It must attest the entire target's
-// topology, including absence of extra bindings. It cannot stop/close anything.
-// Review and apply must each call it fresh before effects and require the same
-// digest. Inventory Host="unknown" and QuiescenceAck cannot bypass this check.
+// removalHostChecker is a trusted target-only local guard, never an adapter or
+// a decoder of serialized permission. Public removal uses frozen operator policy
+// over the full retained scope. Legacy witness digests remain readable; no checker
+// can clear successful or unresolved retained history.
 type removalHostChecker interface {
 	CheckRemoval(context.Context, removalHostRequest) (removalHostWitness, error)
 }

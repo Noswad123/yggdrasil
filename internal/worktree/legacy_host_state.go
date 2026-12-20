@@ -2,7 +2,6 @@ package worktree
 
 import (
 	"encoding/json"
-	"math"
 	"path/filepath"
 	"reflect"
 )
@@ -51,16 +50,6 @@ type hostedOpenReview struct {
 	Intent   OriginalIntent
 	Plan     Plan
 	Evidence hostedOpenEvidence
-}
-
-// A ticket is a live physical publication guard, not persisted worker authority.
-type hostedOpenTicket struct {
-	Worker      WorkerTicket
-	PendingFile StateFile
-	Namespace   Namespace
-	Manifest    StateFile
-	Pin         StateFile
-	Entry       CheckoutRegistration
 }
 
 // Keep this pure: canonicalIntent dispatches to this decoder.
@@ -369,251 +358,18 @@ func hostedParentContinuity(parent Receipt) (string, error) {
 	return digest("hosted-open-parent-continuity.v1", string(data)), nil
 }
 
-func hostedOpenHistory(records []Receipt, checkoutID string, dest hostDestination) error {
-	return hostedOpenHistoryMode(records, checkoutID, dest, "create", nil)
-}
-
-func hostedOpenHistoryMode(records []Receipt, checkoutID string, dest hostDestination, mode string, expected *hostBinding) error {
-	conflict := false
-	for _, r := range records {
-		if r.Intent.Action != hostedOpenAction {
-			continue
-		}
-		p, err := decodeHostedOpenParams(r.Intent)
-		if err != nil {
-			return ErrStateBlocked
-		}
-		if p.CheckoutID != checkoutID {
-			continue
-		}
-		if r.Status != "complete" || r.PendingPhase != "" || r.HostedOpen == nil || r.HostedOpen.Result == nil || validateHostedOpenReceipt(r) != nil {
-			return ErrOperationBusy
-		}
-		if r.HostedOpen.Result.Outcome == "succeeded" && p.Destination.AdapterID == dest.AdapterID && p.Destination.EndpointID == dest.EndpointID {
-			if mode != "reuse" || expected == nil || r.HostedOpen.Result.Binding == nil || *r.HostedOpen.Result.Binding != *expected {
-				conflict = true
-			}
-		}
-	}
-	if conflict {
-		return ErrOperationConflict
-	}
-	return nil
-}
-
 func hostedOpenRemovalBlocked(records []Receipt, checkoutID string) bool {
 	for _, r := range records {
 		if r.Intent.Action != hostedOpenAction {
 			continue
 		}
 		p, err := decodeHostedOpenParams(r.Intent)
-		if err != nil {
+		if err != nil || validateHostedOpenReceipt(r) != nil {
 			return true
 		}
-		if p.CheckoutID == checkoutID && (validateHostedOpenReceipt(r) != nil || r.Status != "complete" || r.PendingPhase != "" || r.HostedOpen.Result == nil || r.HostedOpen.Result.Outcome != "failed") {
+		if p.CheckoutID == checkoutID && !hostedSettledFailure(r) {
 			return true
 		}
 	}
 	return false
-}
-
-// owner.mu is held by the caller; no host or private-store calls belong here.
-func (l *Ledger) prepareHostedOpenLocked(review hostedOpenReview, parent Receipt) (Receipt, StateFile, error) {
-	if l == nil || l.owner == nil {
-		return Receipt{}, StateFile{}, ErrStateBlocked
-	}
-	canonical, hash, err := canonicalIntent(review.Intent)
-	if err != nil {
-		return Receipt{}, StateFile{}, err
-	}
-	p, err := decodeHostedOpenParams(canonical)
-	ns := l.owner.ns
-	if err != nil || !uuidPattern.MatchString(review.Plan.OperationID) || review.Plan.OperationID == p.ParentOperationID || p.ParentOperationID != parent.OperationID || review.Plan.RepoID != ns.RepoID || review.Plan.SourceDir != l.owner.repo.SourceDir || review.Plan.OriginalIntentDigest != hash || !l.matchesExecutionRoots(canonical) || filepath.Join(canonical.StateRoot, ns.RepoID) != ns.Root || review.Evidence.Result != nil {
-		return Receipt{}, StateFile{}, ErrOperationConflict
-	}
-	scope, err := readAttachmentRetryScope(l.owner, p.ParentOperationID, review.Plan.OperationID)
-	if err != nil {
-		return Receipt{}, StateFile{}, err
-	}
-	if scope.attempt != nil {
-		return Receipt{}, StateFile{}, ErrOperationConflict
-	}
-	e := review.Evidence
-	if scope.fullDigest != e.ReviewScopeDigest || !reflect.DeepEqual(scope.parent, parent) || parent.Revision != e.ParentRevision || digest("hosted-open-parent", scope.parentFile.Identity) != e.ParentIdentityDigest || digest(string(scope.parentFile.Data)) != e.ParentReceiptDigest {
-		return Receipt{}, StateFile{}, ErrStaleReceipt
-	}
-	if scope.entry.Retired || !hostedParentReadyWithRetry(parent, p, scope.records) {
-		return Receipt{}, StateFile{}, ErrOperationConflict
-	}
-	if err := hostedOpenHistoryMode(scope.records, p.CheckoutID, p.Destination, p.Mode, p.ExpectedBinding); err != nil {
-		return Receipt{}, StateFile{}, err
-	}
-	var consent = parent.AttachmentConsent
-	if consent != nil {
-		copy := *consent
-		consent = &copy
-	}
-	e.Profile.Platforms = append([]string(nil), e.Profile.Platforms...)
-	e.Profile.Modes = append([]string(nil), e.Profile.Modes...)
-	r := Receipt{Version: 1, NamespaceID: ns.ID, RepoID: ns.RepoID, OperationID: review.Plan.OperationID, Intent: canonical, IntentDigest: hash, Plan: review.Plan, Revision: 1, Status: "prepared", OwnerEpoch: l.owner.epoch, Phases: emptyPhases(), AttachmentConsent: consent, HostedOpen: &e}
-	reg, err := decodeRegistry(ns, scope.registryFile)
-	if err != nil || validateHostedOpenRelations(reg, append(append([]Receipt(nil), scope.records...), r)) != nil {
-		return Receipt{}, StateFile{}, ErrOperationConflict
-	}
-	for _, other := range scope.records {
-		if other.OperationID == r.OperationID {
-			return Receipt{}, StateFile{}, ErrOperationConflict
-		}
-		if !leftoverRecovered(other) && (other.PendingPhase == "git" || other.Status != "complete" && (overlapsPath(r.Plan.Path, other.Plan.Path) || r.Plan.Branch != "" && r.Plan.Branch == other.Plan.Branch)) {
-			return Receipt{}, StateFile{}, ErrOperationBusy
-		}
-	}
-	if err := l.capacity(scope.records); err != nil {
-		return Receipt{}, StateFile{}, err
-	}
-	if !receiptAdmissionFits(r) {
-		return Receipt{}, StateFile{}, ErrCapacityExceeded
-	}
-	if err := l.save(r, nil); err != nil {
-		return Receipt{}, StateFile{}, err
-	}
-	published := l.owner.lastPublication
-	file, err := l.owner.readReceiptFile(r.OperationID)
-	if err != nil || !sameStateFile(file, published) {
-		l.owner.poisoned = true
-		return Receipt{}, StateFile{}, ErrStateBlocked
-	}
-	return r, published, nil
-}
-
-func (l *Ledger) beginHostedOpenLocked(prepared Receipt, file StateFile) (hostedOpenTicket, Receipt, error) {
-	if l == nil || l.owner == nil {
-		return hostedOpenTicket{}, Receipt{}, ErrStateBlocked
-	}
-	r, current, err := l.load(prepared.OperationID)
-	if err != nil {
-		return hostedOpenTicket{}, Receipt{}, err
-	}
-	if !sameStateFile(current, file) || !reflect.DeepEqual(r, prepared) || r.Revision == math.MaxUint64 || r.Status != "prepared" {
-		return hostedOpenTicket{}, Receipt{}, ErrStaleReceipt
-	}
-	if validateHostedOpenReceipt(r) != nil || !l.matchesExecutionRoots(r.Intent) {
-		return hostedOpenTicket{}, Receipt{}, ErrOperationConflict
-	}
-	p, _ := decodeHostedOpenParams(r.Intent)
-	scope, err := readAttachmentRetryScope(l.owner, p.ParentOperationID, r.OperationID)
-	if err != nil {
-		return hostedOpenTicket{}, Receipt{}, err
-	}
-	e := r.HostedOpen
-	if scope.attempt == nil || !sameStateFile(scope.attemptFile, file) || scope.parent.Revision != e.ParentRevision || digest("hosted-open-parent", scope.parentFile.Identity) != e.ParentIdentityDigest || digest(string(scope.parentFile.Data)) != e.ParentReceiptDigest {
-		return hostedOpenTicket{}, Receipt{}, ErrStaleReceipt
-	}
-	if scope.entry.Retired || !hostedParentReadyWithRetry(scope.parent, p, scope.records) {
-		return hostedOpenTicket{}, Receipt{}, ErrOperationConflict
-	}
-	reg, err := decodeRegistry(l.owner.ns, scope.registryFile)
-	if err != nil || validateHostedOpenRelations(reg, scope.records) != nil {
-		return hostedOpenTicket{}, Receipt{}, ErrStateBlocked
-	}
-	others := make([]Receipt, 0, len(scope.records))
-	for _, other := range scope.records {
-		if other.OperationID == r.OperationID {
-			continue
-		}
-		if !leftoverRecovered(other) && (other.PendingPhase == "git" || other.Status != "complete" && (overlapsPath(r.Plan.Path, other.Plan.Path) || r.Plan.Branch != "" && r.Plan.Branch == other.Plan.Branch)) {
-			return hostedOpenTicket{}, Receipt{}, ErrOperationBusy
-		}
-		others = append(others, other)
-	}
-	if err := hostedOpenHistoryMode(others, p.CheckoutID, p.Destination, p.Mode, p.ExpectedBinding); err != nil {
-		return hostedOpenTicket{}, Receipt{}, err
-	}
-	r.Phases.Presentation.State, r.Status, r.PendingPhase = "unknown", "applying", "presentation"
-	r.Revision++
-	r.OwnerEpoch, r.WorkerEpoch = l.owner.epoch, l.owner.epoch
-	if err := l.save(r, &file); err != nil {
-		return hostedOpenTicket{}, Receipt{}, err
-	}
-	published := l.owner.lastPublication
-	current, err = l.owner.readReceiptFile(r.OperationID)
-	if err != nil || !sameStateFile(current, published) {
-		l.owner.poisoned = true
-		return hostedOpenTicket{}, Receipt{}, ErrStateBlocked
-	}
-	worker := WorkerTicket{NamespaceID: r.NamespaceID, OperationID: r.OperationID, OriginEpoch: r.WorkerEpoch, Revision: r.Revision, Phase: "presentation", ReceiptIdentity: published.Identity, ReceiptDigest: digest(string(published.Data))}
-	return hostedOpenTicket{Worker: worker, PendingFile: published, Namespace: l.owner.ns, Manifest: l.owner.manifest, Pin: l.owner.pin, Entry: scope.entry}, r, nil
-}
-
-// The caller qualifies the physical target outside this metadata-only ACK.
-// Later parent observations and unrelated registry progress are not new effects.
-func (l *Ledger) finishHostedOpenLocked(ticket hostedOpenTicket, reply hostPresentationReply, code string) (Receipt, error) {
-	if l == nil || l.owner == nil {
-		return Receipt{}, ErrStateBlocked
-	}
-	o := l.owner
-	if o.ns != ticket.Namespace || !sameStateFile(o.manifest, ticket.Manifest) || !sameStateFile(o.pin, ticket.Pin) {
-		return Receipt{}, ErrStaleReceipt
-	}
-	ns, manifest, pin, err := loadNamespace(Engine{StateRoot: filepath.Dir(o.ns.Root)}, o.repo)
-	if err != nil {
-		return Receipt{}, err
-	}
-	if ns != ticket.Namespace || !sameStateFile(manifest, ticket.Manifest) || !sameStateFile(pin, ticket.Pin) {
-		return Receipt{}, ErrStaleReceipt
-	}
-	r, file, err := l.load(ticket.Worker.OperationID)
-	if err != nil {
-		return Receipt{}, err
-	}
-	w := ticket.Worker
-	if !sameStateFile(file, ticket.PendingFile) || w.ReceiptIdentity != file.Identity || w.ReceiptDigest != digest(string(file.Data)) || w.Phase != "presentation" || r.NamespaceID != w.NamespaceID || r.WorkerEpoch != w.OriginEpoch || r.Revision != w.Revision || r.Revision == math.MaxUint64 || r.Status != "applying" || r.PendingPhase != "presentation" {
-		return Receipt{}, ErrStaleReceipt
-	}
-	if validateHostedOpenReceipt(r) != nil || !l.matchesExecutionRoots(r.Intent) {
-		return Receipt{}, ErrOperationConflict
-	}
-	reg, _, records, _, err := readRegistryScope(o.ns)
-	if err != nil {
-		return Receipt{}, err
-	}
-	if validateHostedOpenRelations(reg, records) != nil {
-		return Receipt{}, ErrStateBlocked
-	}
-	found := false
-	for _, entry := range reg.Entries {
-		if entry == ticket.Entry && !entry.Retired {
-			found = true
-		}
-	}
-	p, _ := decodeHostedOpenParams(r.Intent)
-	if !found || ticket.Entry.ID != p.CheckoutID || checkoutOriginOperationID(ticket.Entry) != p.ParentOperationID || ticket.Entry.Path != r.Plan.Path || ticket.Entry.CheckoutRef != p.CheckoutRef || reg.ID != p.RegistryID {
-		return Receipt{}, ErrOperationConflict
-	}
-	call, err := hostedOpenCall(r)
-	if err != nil || validateHostedReply(reply, call, r.HostedOpen.Profile.References, p) != nil {
-		return Receipt{}, ErrOperationConflict
-	}
-	e := *r.HostedOpen
-	if reply.Binding != nil {
-		binding := *reply.Binding
-		reply.Binding = &binding
-	}
-	e.Result = &reply
-	r.HostedOpen = &e
-	r.Phases.Presentation.State, r.ErrorCode = reply.Outcome, code
-	r.Revision++
-	r.OwnerEpoch = o.epoch
-	if reply.Outcome == "unknown" {
-		r.Status = "uncertain"
-	} else {
-		r.Status, r.PendingPhase = "complete", ""
-	}
-	if validateHostedOpenReceipt(r) != nil {
-		return Receipt{}, ErrOperationConflict
-	}
-	if err := l.save(r, &file); err != nil {
-		return Receipt{}, err
-	}
-	return r, nil
 }

@@ -207,7 +207,7 @@ func TestOwnershipPreferencesOnlyObservationHasNoEffects(t *testing.T) {
 }
 
 func TestOwnershipUnsafeOrPartialPreferenceSeedsRefuseBeforeGit(t *testing.T) {
-	for _, kind := range []string{"malformed", "empty", "extra", "namespace", "operations", "file_mode", "root_mode", "symlink", "hardlink", "oversize", "directory"} {
+	for _, kind := range []string{"malformed", "empty", "extra", "namespace", "operations", "ui-only", "placement-and-ui", "file_mode", "root_mode", "symlink", "hardlink", "oversize", "directory"} {
 		t.Run(kind, func(t *testing.T) {
 			root, e, storage, s := placementFixture(t)
 			req := createRequest(t, e, checkpointRequest(t, root, "create", CreateParams{BranchMode: "new", Branch: "topic"}))
@@ -229,6 +229,11 @@ func TestOwnershipUnsafeOrPartialPreferenceSeedsRefuseBeforeGit(t *testing.T) {
 				createWrite(t, filepath.Join(filepath.Dir(path), "namespace.json"), "{}", 0600)
 			case "operations":
 				must(os.Mkdir(filepath.Join(filepath.Dir(path), "operations"), 0700))
+			case "ui-only", "placement-and-ui":
+				createWrite(t, filepath.Join(filepath.Dir(path), "ui-preferences.json"), `{"version":1}`, 0600)
+				if kind == "ui-only" {
+					must(os.Remove(path))
+				}
 			case "file_mode":
 				must(os.Chmod(path, 0644))
 			case "root_mode":

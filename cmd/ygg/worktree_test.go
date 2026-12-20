@@ -42,7 +42,7 @@ func lifecycleCall(t *testing.T, want int, input string, args ...string) worktre
 	return r
 }
 
-func TestLifecycleExplicitHostFlagsNeverSelectImplicitProvider(t *testing.T) {
+func TestLifecycleHostFlagsAreRetiredWithoutEffects(t *testing.T) {
 	base, repo, data := cliFixture(t)
 	state := filepath.Join(base, "lifecycle-state")
 	prefix := []string{"-C", repo, "--data-root", data, "--state-root", state, "worktree"}
@@ -54,28 +54,46 @@ func TestLifecycleExplicitHostFlagsNeverSelectImplicitProvider(t *testing.T) {
 			}
 			for _, hostFlags := range [][]string{
 				{"--host", "kitsune"},
-				{"--host-endpoint", "endpoint", "--host-instance", "incarnation"},
-				{"--host=", "--host-endpoint=", "--host-instance="},
-				{"--host", "kitsune", "--host-endpoint", "endpoint", "--host-instance", "incarnation", "--presentation-mode="},
+				{"--host-endpoint", "endpoint"},
+				{"--host-instance", "incarnation"},
+				{"--presentation-mode", "create"},
+				{"--reuse-source-operation-id", "12345678-1234-4234-8234-123456789abc"},
+				{"--ready-retry-operation-id", "12345678-1234-4234-8234-123456789abc"},
 			} {
 				args := append(append([]string{}, prefix...), action, "--path", target, "--json")
 				args = append(args, hostFlags...)
-				r := lifecycleCall(t, 2, "", args...)
-				if r.Error == nil || r.Error.Code != "invalid_request" || r.Receipt != nil {
-					t.Fatal("incomplete host selection accepted", r.Error)
+				var out, stderr bytes.Buffer
+				if code := runWithInput(args, strings.NewReader(""), &out, &stderr); code != 2 || out.Len() != 0 || !strings.Contains(stderr.String(), "flag provided but not defined") {
+					t.Fatal("retired host flag was accepted", hostFlags, code, &out, &stderr)
 				}
-			}
-			args := append(append([]string{}, prefix...), action, "--path", target, "--host", "kitsune", "--host-endpoint", "endpoint", "--host-instance", "incarnation", "--presentation-mode", "create", "--json")
-			r := lifecycleCall(t, 1, "", args...)
-			want := "action_unavailable"
-			if r.Error == nil || r.Error.Code != want || r.Receipt != nil || r.Plan != nil {
-				t.Fatal("missing provider did not refuse safely", r.Error)
 			}
 		})
 	}
 	for _, path := range []string{data, state, filepath.Join(base, "never-created")} {
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
-			t.Fatal("unavailable explicit host wrote state", path, err)
+			t.Fatal("retired host flag wrote state", path, err)
+		}
+	}
+}
+
+func TestLifecycleHostStagesCannotAdmitNewWork(t *testing.T) {
+	base, repo, data := cliFixture(t)
+	state := filepath.Join(base, "lifecycle-state")
+	prefix := []string{"-C", repo, "--data-root", data, "--state-root", state, "worktree", "operation"}
+	for _, args := range [][]string{
+		{"retry", "12345678-1234-4234-8234-123456789abc", "--stage", "host"},
+		{"reconcile", "12345678-1234-4234-8234-123456789abc", "--mode", "host"},
+	} {
+		command := append(append([]string{}, prefix...), args...)
+		command = append(command, "--attempt-id", "89898989-8989-4989-8989-898989898989", "--json")
+		r := lifecycleCall(t, 1, "", command...)
+		if r.Error == nil || r.Error.Code != "action_unavailable" || r.Receipt != nil || r.Plan != nil {
+			t.Fatal("new retired host stage was admitted", r.Error)
+		}
+	}
+	for _, path := range []string{data, state, filepath.Join(repo, ".git", "yggdrasil-worktree.lock"), filepath.Join(repo, ".git", "yggdrasil-worktree-owner.v1.json")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatal("retired host stage wrote state", path, err)
 		}
 	}
 }

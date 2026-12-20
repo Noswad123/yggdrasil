@@ -175,7 +175,7 @@ func validateNamespaceContents(root string, seed bool) error {
 		return ErrStateBlocked
 	}
 	info, statErr := f.Stat()
-	entries, readErr := f.ReadDir(4)
+	entries, readErr := f.ReadDir(5)
 	closeErr := f.Close()
 	if statErr != nil || !secureMetadata(info, true) || readErr != nil && readErr != io.EOF || closeErr != nil {
 		return ErrStateBlocked
@@ -190,6 +190,13 @@ func validateNamespaceContents(root string, seed bool) error {
 			if _, err := readPrivateFile(filepath.Join(root, entry.Name()), maxPlacementPreferencesBytes); err != nil {
 				return ErrStateBlocked
 			}
+		case "ui-preferences.json":
+			if seed {
+				return ErrStateBlocked
+			}
+			if _, err := readPrivateFile(filepath.Join(root, entry.Name()), MaxUIPreferencesBytes); err != nil {
+				return ErrStateBlocked
+			}
 		case "namespace.json", "operations":
 			if seed {
 				return ErrStateBlocked
@@ -199,7 +206,7 @@ func validateNamespaceContents(root string, seed bool) error {
 		}
 		seen[entry.Name()] = true
 	}
-	if seed && (len(entries) != 1 || !seen["preferences.json"]) || !seed && (len(entries) < 2 || len(entries) > 3 || !seen["namespace.json"] || !seen["operations"]) {
+	if seed && (len(entries) != 1 || !seen["preferences.json"]) || !seed && (len(entries) < 2 || len(entries) > 4 || !seen["namespace.json"] || !seen["operations"]) {
 		return ErrStateBlocked
 	}
 	if id, err := privateDirectory(root); err != nil || id != rootID {
@@ -464,6 +471,9 @@ func (o *Owner) initialize(e Engine) error {
 		return err
 	}
 	o.ns = Namespace{1, id, o.repo.ID, o.repo.CommonDir, commonID, root, rootID, opsID}
+	if o.hooks.initializing != nil {
+		o.hooks.initializing(o.ns)
+	}
 	data, err := json.Marshal(o.ns)
 	if err != nil {
 		return ErrStateBlocked
@@ -550,7 +560,11 @@ func (o *Owner) releaseLock() error {
 	// after removing the only fence: crash resurrection of a stale lock is safe
 	// (and deliberately requires operator recovery), unlike dropping a poisoned
 	// writer's fence after an uncertain receipt publication.
-	if os.Remove(filepath.Join(o.repo.CommonDir, ownerLockName)) != nil {
+	remove := os.Remove
+	if o.hooks.unlock != nil {
+		remove = o.hooks.unlock
+	}
+	if remove(filepath.Join(o.repo.CommonDir, ownerLockName)) != nil {
 		return ErrStateBlocked
 	}
 	return nil

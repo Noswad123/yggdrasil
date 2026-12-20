@@ -1,307 +1,153 @@
-# Worktree host presentation
+# Legacy worktree host history (execution retired)
 
 ## Overview
 
-The public saved-plan workflow supports explicit hosted open in `create` or exact
-known `reuse` mode, combined initial create presentation, host retry and original-call
-reconciliation. `create` means creating a host association, not another Git checkout.
-The Engine calls `Present` once only after synchronized pending evidence and
-healthy release of all leases. There are no production adapters or default launch.
+Host execution is retired. The production catalog, `hostAdapter`, `Engine.hosts`,
+presentation/recovery executors and fresh public host branches have been removed.
+The remaining codecs and joined readers preserve historical evidence, not an
+extension point or a recommendation to implement a provider.
 
-The direct creation parent must be complete with known Git success and attachment
-`unconfigured`, `succeeded` or `already_attached`, as qualified by
-`hostedOpenParentReady`. Initialized consent requires valid, healthy attachment
-effects; unconfigured consent requires positive original absence and nil effects.
-An explicit successful attachment retry can provide readiness with exact lineage,
-matching consent and safe all-attempt history. Alternatively, explicit hosted open
-can [register an existing main, linked or detached checkout](worktree-registration.md)
-with positive private-store absence. That typed parent has no attachment consent:
-its absence observation is not consent or fabricated creation. Creation-parent
-consent is copied, not recaptured; presentation uses no private-store session or
-contents and never calls `Capture`.
-
-Public `CreateParams`/`OpenParams` accept explicit `presentation` choices; see the
-[public contract](worktree-checkpoint.md). Open without presentation remains
-directory-only. Checkpoint `reviewed_public_workflow` advertises hosted open
-preview/apply only for actual configured platform-capable adapters; the standalone
-binary configures none. No Kitsune/UI provider, sockets or ambient endpoint is
-supplied. Retained associations are not live runtime status or closure authority.
+Kitsune's authorized role is terminal-only: cwd, argv, TTY and exit status. The
+user-confirmed existing generic Prefix+`y` temporary zoomed-pane launch remains
+unchanged and works. No Kit API, network, socket, configuration or runtime-resource
+integration is required; the ARC-0049 Yggdrasil dependency is cancelled.
 
 ## API / Interfaces
 
-### Explicit catalog and cooperative adapter
+`CreateParams.Presentation`, `OpenParams.Presentation` and the closed legacy types
+remain decodable solely to recognize canonical old intent. For well-formed new
+requests, JSON create/open with presentation, host retry and host reconciliation
+return `action_unavailable` before effects, with no native-create, directory-open
+or other fallback. Malformed requests still fail strict validation.
 
-`hostAdapter` is a trusted in-process contract, **not a published provider wire
-protocol**. Its five methods are:
+The CLI no longer recognizes host-selection/presentation flags; they are unknown
+flag usage errors, not a way to configure an adapter. Standalone `worktree open`
+is a directory-only read and has no operation/apply/saved-plan flags. Native create,
+remove, attachment retry and observe reconciliation retain their own reviewed
+interfaces; see the [public contract](worktree-checkpoint.md).
 
-| Method | Contract and current coordinator use |
-| --- | --- |
-| `Capabilities` | Read platforms, create/reuse modes and reference promises for the exact destination. |
-| `InspectBinding` | Correlated topology observation; reuse requires the exact known binding. |
-| `Present` | One synchronous selected-mode request with expected topology revision and exact checkout/root correlation. |
-| `InspectPresentation` | Explicit reconciliation of the original call; never another presentation. |
-| `CheckRemoval` | Complete closed/unbound attestation collected by the lease-free removal bridge. |
+Machine replay of the **exact same retained legacy intent** remains read-only when
+its complete join is valid. `operation.inspect` also retains combined-create,
+registration and direct-host history, checking source/data/state roots, namespace,
+registry and receipt relationships. Neither interface resumes work or publishes
+new host settlement proofs.
 
-There is no `Close` or `Stop` method. Every adapter call must occur outside **all**
-lifecycle-owner, managed-hook and private-store leases. Cancellation is cooperative;
-the caller must not abandon work in a timeout goroutine.
+## Data Flow
 
-An absent observation is not settlement, quiescence or retry permission. Explicit
-host reconciliation can publish only a fresh correlated original-call reply as
-positive settlement; absent/stale/unavailable/invalid replies remain unknown.
-Settled `failed`/`none` requires a **permanent atomic idempotent tombstone** for that
-call, including a late Present arriving after inspection. A momentarily idle
-invoker or new owner epoch cannot supply that external guarantee.
+1. Normalize roots and qualify source/namespace, then read the bounded joined scope
+   twice. Missing-key reads still validate other records and joins; changed physical
+   files, bytes or scope refuse rather than becoming fresh admission.
+2. Compare original intent, including presentation choices and attempt correlation.
+   Stripping host choices does not turn a retained combined create into native work.
+3. Compose retained parent and child evidence only. The parent remains Git/attachment
+   or registration evidence; `presentation_receipt` belongs to its independent child.
+   A missing child is partial/not-attempted presentation, never permission to launch
+   or resume it. Unknown child evidence remains unknown.
+4. Historical host reconciliation replay selects the exact retained attempt proof,
+   not a newest-looking child. Its validated receipt revision and proof must still
+   match final composition. Superseded latest-slot proof, forks, cycles, changed
+   continuity or inconsistent roots/registry relations do not become authority.
 
-`newHostCatalog` owns an immutable map of at most 128 explicit entries. Nil/empty
-catalogs advertise no adapters and resolve no destination. Selection supplies an
-`AdapterID`, `EndpointID` and expected host incarnation (`hostDestination.HostInstance`);
-there is no ambient fallback. Adapter IDs are at most 64 bytes; endpoint and host
-instance tokens at most 128. Tokens use only ASCII letters, digits and `-_.:/@`.
-Duplicate adapter/endpoint pairs, nil adapters and incarnation mismatch refuse.
-Catalog capabilities come only from actual injected adapters, not global public
-capability arrays. Profiles can support `create` and `reuse`, with Linux and/or Darwin;
-fresh execution additionally checks the current platform.
+## Edge Cases
 
-Profiles declare five reference promises: workspace, tab, pane, terminal and runtime
-generation. Promised references are required and bounded to 128 token bytes;
-unadvertised references must be absent/empty. Omission is not permission to invent
-IDs, and no profile implies that every host has all five concepts. Binding evidence
-also carries the exact destination and a bounded association revision.
+### All-history fences and removal
 
-### Coordinator and retained schema
+**Known successful or unresolved host history remains a removal blocker forever
+with this binary.** There is no adapter/closure route to clear it. Force, operator
+acknowledgement, provider absence, endpoint/incarnation changes and opaque runtime
+IDs cannot establish closure or bypass the fence. Prepared host work is not eligible
+for prepared abandonment or create-only observation reconciliation.
 
-- `Engine.reviewHostedOpen` performs a ten-second parent-bounded read-only review,
-  without lifecycle ownership or metadata writes.
-- `Engine.applyHostedOpen` owns acquisition, healthy `Close` and reacquisition;
-  callers do not pass an already-held ledger. One parent-bounded 120-second context
-  spans apply. Earlier cancellation/deadlines are never reset.
-- `hostedOpenResult.Receipt` is the last confirmed durable publication.
-  `ObservedHost` independently retains the immediate normalized reply;
-  `Historical` denotes exact retained replay, not resumed work.
+Validated complete, settled failed/no-effect history (`failed`, `settled: true`,
+`effect: none`, no binding) permits only the host component of removal to pass.
+Every native provenance, original-consent private-store, Git-loss, physical-root,
+scope and quiescence guard still applies. See [protected removal](worktree-removal.md).
 
-Internal action `hosted_open` is retained with `Receipt.Version = 1` in the same
-`operations/<operationUUID>.json` collection. Original base intent fields are below;
-current optional lineage binds reuse source/expected binding, retry predecessor/
-digest, readiness retry/digest, public original open choices and combined-create
-origin. Registration parents are explicitly typed by `parent_kind: register_existing`;
-their initial deterministic child also binds `registration_origin`. Generic hosted
-create/reuse and host reconciliation qualify that typed parent rather than treating
-registration as creation. Persisted encoding is not a provider RPC protocol:
+### Capacity and compatibility
 
-```text
-version                  parent_operation_id
-parent_intent_digest     parent_plan_digest
-consent_digest           registry_id
-checkout_id              checkout_ref
-destination              mode                    # create or reuse
-```
+Persisted `hosted_open` action/evidence stays version 1; field names and digest
+domains are not renamed on disk. Historical profiles require all five reference
+booleans, including false; replies require explicit settlement/effect fields.
+Missing/null, unknown/duplicate/case-alias members and invalid relationships refuse.
+Workspace/tab/pane/terminal/runtime-generation IDs are opaque legacy data only,
+never live status, authentication or authority to contact, focus, close or stop Kit.
 
-Target references belong in params. Top-level creation-ownership fields
-`RegistryID`, `ProposedCheckoutID`, `CheckoutID` and `CheckoutRef` stay empty.
-Git and attachment remain `not_attempted`, setup `not_requested`; only presentation
-advances. No attachment effects, managed-hook digest, removal evidence,
-create-only `LatestReconciliation` or `PreparedAbandonment` payload is allowed.
-Hosted recovery instead uses bounded `HostedOpen.Reconciliation` evidence.
-
-`Receipt.HostedOpen` (`hosted_open_evidence`) requires all ten immutable fields:
+The retained params bind parent operation/intent/plan, consent digest,
+registry/checkout/ref, destination and create/reuse mode. Optional lineage retains
+reuse source/expected binding, retry predecessor/digest, readiness retry/digest,
+original public open choices, combined-create origin or typed registration origin.
+`hosted_open_evidence` retains these ten immutable members:
 
 ```text
 version                     parent_revision
 parent_identity_digest      parent_receipt_digest
-parent_continuity_digest     review_scope_digest
+parent_continuity_digest    review_scope_digest
 root_identity_digest        profile
 topology_revision           binding_observation_digest
 ```
 
-The profile requires version, destination, platforms, modes and references; all
-five reference booleans must be present, including false. Optional `result`
-requires version, call, outcome, **settled** and effect, with optional binding.
-Strict decoding rejects missing/null/unknown/duplicate or case-alias members;
-omitted false/zero evidence cannot become authority. No raw native payloads or
-adapter error strings are retained.
+Its optional result binds version, exact call, outcome, explicit `settled`, effect
+and optional binding. Historical success requires settled success with a
+mode-matching created/reused effect and valid binding; complete no-effect failure
+requires settled failure with no binding. Absent/stale/unavailable observations
+are not settlement. The old settled failed/no-effect contract asserted permanent
+atomic idempotent suppression of the original call, including late arrival; mere
+transient absence never satisfied it. Historical settlement assertions are retained evidence, not
+fresh provider attestations or permission to publish another proof. Top-level
+checkout-creation ownership fields stay empty on hosted children; Git/attachment
+stay not-attempted, and no create-only reconciliation/abandonment payload is allowed.
 
-Parent continuity hashes **all parent facts except only outer `Revision`,
-`OwnerEpoch` and `LatestReconciliation`**. Legitimate parent observations may advance
-those three fields. Changes to worker origin, phases, effects or any other frozen
-fact break joined-scope coherence and ACK, even if the rewritten parent would
-independently still appear ready. Presentation never rewrites original parent
-phase/origin facts.
+Parent continuity excludes only outer revision, publishing owner epoch and the
+create parent's latest observation slot; immutable origin/phase/effect drift still
+breaks the join. Required root, source and execution-scope correlation is retained.
 
-## Data Flow
+Capacity is not shrunk: 64 KiB per receipt, 56 KiB normalized immutable admission
+base and 8 KiB growth reserve; host result framing remains bounded to 4,096 bytes
+and host recovery proof to 2,047 bytes within that reserve. Existing count, active,
+registry and total budgets still apply. Normalization works on copies, not retained
+bytes. Reservations do not guarantee I/O or synchronization success.
 
-1. Review joins all retained receipts and registry relationships, qualifies a
-   non-retired exact registered checkout and a qualified typed registration parent,
-   direct creation parent or explicitly retry-ready creation parent, and
-   checks all relevant history. It captures namespace controls, scope, physical
-   parent evidence, continuity and root identity. Lease-free `Capabilities` and
-   `InspectBinding` require absent binding for create or exact known binding for reuse,
-   and prove reply capacity up front;
-   metadata/Git observations are checked again for review coherence.
-2. Apply acquires owner 1 using `AcquireOwner(..., false)`: no missing namespace is
-   initialized. Safe exact historical lookup and joined-schema validation precede
-   fresh catalog/host availability and new-admission capacity checks. Every retained
-   state replays with zero adapter calls. Normal owner acquisition still performs
-   Git qualification; this is not a claim of no Git probes in the whole workflow.
-3. For fresh work, close owner 1, then repeat read-only capability/binding
-   qualification outside all leases and compare reviewed evidence. Acquire owner 2,
-   reconstruct the review and synchronize prepared then pending presentation
-   receipts. Pending records `applying`, presentation `unknown`, origin
-   `WorkerEpoch` and an exact physical-file/byte-digest worker ticket before `Close`.
-   Failed publication or release means **zero `Present` calls**.
-4. After release and immediately before `Present`, `qualifyHostedInvocation`
-   checks original namespace/control identities and bytes, exact pending physical
-   file/ticket, target entry and current parent relationships, checkout ref and
-   root digest, without held leases. Mismatch leaves durable pending and makes zero
-   presentation calls. This directed observation is a cooperative stale-target
-   fence, not exclusion of external writers after it.
-5. Call `Present` once, synchronously, using the remaining original context.
-   Errors, cancellation and invalid replies normalize to the original correlated
-   call with outcome/effect `unknown`, `Settled=false` and nil binding. The validated
-   bounded reply is serialized and decoded into a **fresh zero value** before
-   callbacks, isolating retained/returned evidence from producer-owned pointers
-   mutated after return.
-6. If the original context remains usable, acquire owner 3 for publication only.
-   Requalify target ref/root, original namespace controls, exact pending file and
-   origin ticket, unchanged target entry and frozen parent relationships. ACK
-   allows unrelated valid metadata/registry progress and parent observations;
-   it neither requires a whole-global-hash match nor blesses a fresh global baseline.
-   Increment revision and publishing `OwnerEpoch`, preserving original `WorkerEpoch`.
-   A new owner epoch grants no new presentation authority.
-
-Successful completion requires a correlated reply with `Settled=true`,
-`Outcome=succeeded`, mode-matching `Effect=created`/`reused` and an exact valid binding. Complete failure
-requires **settled `failed`/`none` with nil binding**. Unknown remains uncertain with
-pending presentation. Expired context gets no fresh ACK deadline or detached ACK
-worker. Failed reacquisition/publication retains the last confirmed pending receipt
-and independent `ObservedHost`, never an invented durable ACK. Uncertain publication
-retains existing poisoned-owner/fence behavior.
-
-## Edge Cases
-
-### Combined initial create and explicit recovery
-
-Initial create preflights an explicit create-mode destination before Git. Once
-creation returns (including all lease cleanup), a directly ready parent admits an
-independent deterministic child UUID derived from the create UUID. The response
-keeps `receipt` for Git/attachment and `presentation_receipt` for the child and
-composes phases/outcome without rewriting either parent's origin facts. Child
-admission/qualification failure after Git is partial/unknown, not a no-effect
-refusal or fabricated failed child. A missing child reports presentation
-`not_attempted`. Original create replay only composes retained history: it never
-starts or resumes a child.
-
-Explicit `operation.retry --stage host` with a distinct AttemptID can admit a
-positively absent initial stage for the same reviewed create intent, or retry a
-settled failed/no-effect child in a single validated lineage. It cannot overwrite
-unknown history or choose a newest-looking UUID. `operation.reconcile --mode host`
-inspects the original call outside all leases, then requalifies physical/control
-evidence and publishes a bounded latest proof. It never invokes Present. A positive
-success may settle uncertainty; positive failed/no-effect needs the permanent
-late-call tombstone described above. Missing/unknown observations retain fences.
-
-### All-history fences, removal and recovery
-
-- Every relevant retained prepared, pending or unknown hosted operation blocks new
-  presentation for that checkout **across endpoints**. Unknown/timeout never
-  authorizes another `Present`, including after owner-epoch changes.
-- Retained success blocks fresh create presentation for the same adapter/endpoint
-  even if host incarnation changes. All records matter, not UUID order.
-- Only complete, settled failed/no-effect history removes that operation's binding
-  fence. Explicit reviewed retry binds its predecessor and original consent;
-  exact own replay returns its own history without adapter calls, subject
-  to normal ownership and safe joined metadata validation.
-- Known hosted successes require exact complete closure attestations through the
-  [lease-free removal bridge](worktree-removal.md); unresolved history remains
-  fenced. Neither omitting a host, old-checker claims, force nor acknowledgement
-  bypasses known/unknown bindings. Complete valid failed/no-effect history is not
-  itself a binding block; all other removal guards still apply.
-- Even pristine prepared hosted-open receipts are intentionally **ineligible** for
-  prepared abandonment and create-only observation reconciliation. Pristine
-  prepared work remains fenced; pending host work has the separate explicit
-  settlement route above, not automatic resume or another Present.
-
-Generic `Prepare`, `BeginPhase` and `FinishPhase` cannot mint or advance this kind.
-Common and direct kind validators reject cross-kind hosted evidence and foreign
-proof payloads. Joined registry validation includes hosted-parent relationships,
-but checkout origin ownership remains on its typed creation/registration parent,
-never on a hosted child. No new binding
-collection or dependency is introduced.
-
-### Capacity and compatibility
-
-Existing count, active and total reservations remain unchanged: 64 KiB per receipt
-with 8 KiB reserved growth, a normalized immutable admission base at most 56 KiB,
-and existing namespace/registry budgets. Normalization strips `Result` on a copy,
-without mutating retained evidence. The **entire encoded result field**, including
-field framing, is at most 4,096 bytes; the exact call and maximal promised reference
-profile must fit before effects. ASCII tokens prevent JSON/HTML escaping from
-expanding token bytes sixfold. Hosted receipts prohibit create-only observation
-and abandonment slots. Their own recovery proof is bounded to 2,047 bytes; reply,
-proof and mutable envelope share the existing 8 KiB reserve. Every save still
-enforces 64 KiB; reserved space does not guarantee I/O
-or synchronization success.
-
-This is unreleased v1 action/field work, not a schema-version bump or legacy
-migration. Older strict readers reject new action/evidence. Current readers require
-the continuity hash; earlier hosted evidence lacking it is not adopted. Do not
-strip fields, rewrite history or delete metadata to force compatibility.
+Registry v1/v2 origins and tombstones remain readable without migration, rewrite,
+eviction or conversion of adoption into native-created origin. No cleanup/data
+erasure, stale-lock breaking or owner takeover is supplied. Do not strip fields or
+delete records to force compatibility or unblock removal.
 
 ### Validation boundary
 
-Synthetic adapter and coordinator fixtures cover actual synchronous `Present`,
-strict profiles/replies, physical replacements, parent continuity, history fences,
-reply copying and failed ACK. Callback fixtures actually acquire and healthily
-close a lifecycle owner and check private/managed-lock absence, rather than merely
-asserting lease freedom. These exercise internal contracts, not a production host
-or installed workflow.
-
-Historical initial-host checkpoint evidence: focused Linux tests, the full verbose
-check and instrumented race checks passed
-with actual-binary fixtures enabled. Darwin arm64 test binaries cross-compiled;
-that is not native execution. The canonical ticket records command timeouts,
-diagnostic reruns, final exit statuses, test-only race exit-delay settings and
-cleanup evidence rather than duplicating that ledger here. Current reuse, host
-retry, positive original-call settlement and generic removal bridging are later
-source behavior, not qualified by that historical result. Latest validation is
-[main-owned](../index.md). Owner recovery and production Kitsune
-integration remain absent. Native macOS, minimum-Go, installed
-acceptance and full-ticket acceptance are not established by synthetic fixtures
-or cross-compilation. The actual user store and global runtime remain untouched.
+Retired orchestration tests have been replaced by retained fixtures/goldens and
+characterization of refusal, replay, joined history and removal fences; native
+public/UI tests remain. The main owner's current full six-package `make check`
+and instrumented race gates passed, as did Darwin arm64 CLI/core/UI/store test-binary
+cross-compilation. Review fixes for strict direct-host inspection, full-receipt/proof
+version matching, reuse root-digest joins, prepared-registration publication cuts,
+static-byte goldens and actual native removal after settled failure passed.
+See [current validation](../index.md#current-host-cleanup-validation); exact evidence
+belongs to the canonical ticket, not another ledger. Cross-compilation is not
+native execution; native macOS, minimum Go 1.23, human/installed acceptance and
+full ARC-0047/0048 completion remain unqualified.
 
 ## Example usage
 
-Public flags and strict preview/apply examples are in the
-[lifecycle contract](worktree-checkpoint.md#example-usage). The standalone binary
-has no adapters, so host flags cannot launch it implicitly. Internal schematic:
+Read historical evidence using its original source and roots:
 
-```text
-explicit catalog = synthetic adapter + endpoint + expected host incarnation
-review = engine.reviewHostedOpen(context, source, fresh operation UUID,
-                                registered checkout UUID, destination, catalog)
-result = engine.applyHostedOpen(context, identical review, catalog)
-    -> last confirmed Receipt + independent ObservedHost
-engine.applyHostedOpen(context, identical review, nil catalog)
-    -> Historical Receipt; zero adapter calls; no resume
+```sh
+ygg -C /path/to/source worktree operation inspect OPERATION_UUID --json
 ```
 
-The Engine owns every owner lifetime. A failed or pending result does not grant
-permission to call the adapter directly or invent replacement operation IDs.
+This reads metadata; it does not settle, retry, launch or authorize deletion.
+There is deliberately no fresh hosted-effects example or provider setup recipe.
 
 ## Related files
 
-- [`create_presentation.go`](../../internal/worktree/create_presentation.go): deterministic independent child, composed outcomes and absent-stage retry.
-- [`hosted_recovery.go`](../../internal/worktree/hosted_recovery.go) and [`hosted_recovery_lineage.go`](../../internal/worktree/hosted_recovery_lineage.go): positive settlement, exact reuse and retry readiness.
-- [`public_hosted.go`](../../internal/worktree/public_hosted.go) and [`public_workflow.go`](../../internal/worktree/public_workflow.go): original public choices, saved plans and explicit stage routing.
-- [`removal_bridge.go`](../../internal/worktree/removal_bridge.go): lease-free closure/unbound attestations.
-- [`host_adapter.go`](../../internal/worktree/host_adapter.go): five-method contract, catalog, tokens, profiles and result bound.
-- [`hosted_open.go`](../../internal/worktree/hosted_open.go): Engine review, release/invoke/reacquire and final invocation fence.
-- [`hosted_open_state.go`](../../internal/worktree/hosted_open_state.go): schema, continuity, typed tickets, history and removal fence.
-- [`hosted_open_scope.go`](../../internal/worktree/hosted_open_scope.go): coherent all-kind review observations.
-- [`receipts.go`](../../internal/worktree/receipts.go), [`intent.go`](../../internal/worktree/intent.go) and [`registry.go`](../../internal/worktree/registry.go): common decoding, intent and joined relationships.
-- [`reconciliation.go`](../../internal/worktree/reconciliation.go) and [`prepared_abandonment.go`](../../internal/worktree/prepared_abandonment.go): headroom and excluded recovery routes.
-- [`removal_admission.go`](../../internal/worktree/removal_admission.go) and [`removal_state.go`](../../internal/worktree/removal_state.go): conservative retained-history removal checks.
-- [`host_adapter_test.go`](../../internal/worktree/host_adapter_test.go), [`hosted_open_state_test.go`](../../internal/worktree/hosted_open_state_test.go) and [`hosted_open_test.go`](../../internal/worktree/hosted_open_test.go): synthetic contracts and integration callers.
-- [Ownership](worktree-ownership.md), [creation](worktree-create.md), [attachment retry](worktree-attachment-retry.md), [removal](worktree-removal.md), [prepared abandonment](worktree-prepared-recovery.md) and [public checkpoint](worktree-checkpoint.md).
+- [`legacy_host_types.go`](../../internal/worktree/legacy_host_types.go): closed evidence codecs and bounds, no adapter interface.
+- [`legacy_host_state.go`](../../internal/worktree/legacy_host_state.go), [`legacy_host_scope.go`](../../internal/worktree/legacy_host_scope.go): strict receipt and joined-scope validation.
+- [`legacy_host_lineage.go`](../../internal/worktree/legacy_host_lineage.go), [`legacy_host_intent.go`](../../internal/worktree/legacy_host_intent.go): retained lineage and intent correlation.
+- [`legacy_host_recovery.go`](../../internal/worktree/legacy_host_recovery.go), [`legacy_host_history.go`](../../internal/worktree/legacy_host_history.go): proof decoding and read-only historical lookup.
+- [`legacy_create_presentation.go`](../../internal/worktree/legacy_create_presentation.go), [`legacy_registration_presentation.go`](../../internal/worktree/legacy_registration_presentation.go): historical composition and exact stage selection.
+- [`legacy_registration_state.go`](../../internal/worktree/legacy_registration_state.go): typed registration history, not admission.
+- [`public_workflow.go`](../../internal/worktree/public_workflow.go), [`preview.go`](../../internal/worktree/preview.go), [`contract.go`](../../internal/worktree/contract.go): refusal, replay, inspection and retained public shapes.
+- [`removal_bridge.go`](../../internal/worktree/removal_bridge.go), [`registry.go`](../../internal/worktree/registry.go), [`receipts.go`](../../internal/worktree/receipts.go): full-scope operator proof, origins and all-history fences.
+- [`retired_host_test.go`](../../internal/worktree/retired_host_test.go), [`retired_host_golden_test.go`](../../internal/worktree/retired_host_golden_test.go), [`retired_host_lineage_test.go`](../../internal/worktree/retired_host_lineage_test.go): retirement characterization and retained fixtures.
+- [Registration history](worktree-registration.md), [ownership](worktree-ownership.md), [public checkpoint](worktree-checkpoint.md).
 
 [Architecture index](index.md)

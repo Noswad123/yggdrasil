@@ -19,14 +19,15 @@ import (
 
 const worktreeUsage = `Reviewed lifecycle workflow: save a preview, then explicitly apply that complete plan.
   ygg capabilities --json
+  ygg [-C SOURCE] [--data-root ROOT] [--state-root ROOT] worktree ui
   ygg [-C SOURCE] [--data-root ROOT] [--state-root ROOT] worktree list [--limit N] [--cursor TOKEN] [--json]
-  ygg [-C SOURCE] worktree open (--path PATH | --branch BRANCH | --checkout-id ID) [HOST FLAGS] [--operation-id UUID] [--json]
-  ygg [-C SOURCE] worktree create [--branch-mode new|existing] [--branch NAME] [--base REF] [--path PATH | --worktree-root ROOT] [HOST FLAGS] [--operation-id UUID] [--json]
+  ygg [-C SOURCE] worktree open (--path PATH | --branch BRANCH | --checkout-id ID) [--json]
+  ygg [-C SOURCE] worktree create [--branch-mode new|existing] [--branch NAME] [--base REF] [--path PATH | --worktree-root ROOT] [--operation-id UUID] [--json]
   ygg [-C SOURCE] worktree remove --path PATH --checkout-ref REF --quiescent [--force] [--operation-id UUID] [--json]
   ygg [-C SOURCE] worktree remove --mode recover_leftover --origin-operation-id CREATE_UUID --path PATH --checkout-ref REF --quiescent [--force] [--operation-id UUID] [--json]
-  ygg [-C SOURCE] worktree create|remove|open --plan-file FILE --operation-id UUID --apply [--json]
-  ygg [-C SOURCE] worktree operation retry UUID --stage attachment|host --attempt-id UUID [--json]
-  ygg [-C SOURCE] worktree operation reconcile UUID --mode observe|host --attempt-id UUID [--json]
+  ygg [-C SOURCE] worktree create|remove --plan-file FILE --operation-id UUID --apply [--json]
+  ygg [-C SOURCE] worktree operation retry UUID --stage attachment --attempt-id UUID [--json]
+  ygg [-C SOURCE] worktree operation reconcile UUID --mode observe --attempt-id UUID [--json]
   ygg [-C SOURCE] worktree operation retry|reconcile UUID --plan-file FILE --attempt-id UUID --apply [--json]
   ygg [--data-root ROOT] [--state-root ROOT] worktree api < request.json
   ygg [-C SOURCE] [--state-root ROOT] worktree operation inspect ID [--json]
@@ -34,12 +35,9 @@ JSON requests carry their own absolute source_dir. Receipt inspection is histori
 Registry UUID lookup requires a current physical match. Standalone open is read-only.
 --plan-file accepts a complete saved preview response or plan; - reads stdin.
 Apply requires the same explicit operation UUID, never a generated replacement.
-Previews reserve nothing and perform no metadata writes. Explicit HOST FLAGS:
-  --host ADAPTER --host-endpoint ENDPOINT --host-instance INCARNATION
-  [--presentation-mode create|reuse] [--reuse-source-operation-id UUID]
-  [--ready-retry-operation-id UUID]
-Initial create presentation supports mode create only. No adapters are configured
-by the standalone binary; unavailable hosts refuse, never launch or fall back.
+Previews reserve nothing and perform no metadata writes. Open returns a directory,
+not a terminal/workspace launch. Host execution and host-selection flags are retired;
+retained historical evidence is available through operation inspect.
 `
 
 func lifecycleError(code, message string) worktree.Response {
@@ -59,6 +57,9 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	if command == "worktree" && (len(args) == 0 || args[0] == "help" || args[0] == "--help") {
 		fmt.Fprint(out, worktreeUsage)
 		return 0
+	}
+	if command == "worktree" && args[0] == "ui" {
+		return runWorktreeUI(args[1:], dir, dataRoot, stateRoot, stdin, out, stderr)
 	}
 	if command == "worktree" && args[0] == "api" {
 		if len(args) != 1 {
@@ -100,7 +101,6 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	var cursor, path, branch, checkoutID, mode, base, root, operationID, checkoutRef string
 	var planFile, attemptID, stage, reconcileMode string
 	var originOperationID string
-	var host, endpoint, incarnation, presentationMode, reuseSource, readyRetry string
 	var apply, force, quiescent bool
 	switch action {
 	case "capabilities":
@@ -113,9 +113,6 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 		f.StringVar(&path, "path", "", "existing checkout path")
 		f.StringVar(&branch, "branch", "", "unique branch")
 		f.StringVar(&checkoutID, "checkout-id", "", "registered checkout UUID, physically revalidated")
-		f.StringVar(&operationID, "operation-id", "", "stable hosted operation UUID")
-		f.StringVar(&planFile, "plan-file", "", "complete saved preview response or plan; - for stdin")
-		f.BoolVar(&apply, "apply", false, "apply a complete saved plan")
 	case "create":
 		f.StringVar(&mode, "branch-mode", "new", "new or existing")
 		f.StringVar(&branch, "branch", "", "branch; generated for new when omitted")
@@ -139,20 +136,12 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	case "operation.retry", "operation.reconcile":
 		f.StringVar(&operationID, "operation-id", inspectID, "original operation UUID")
 		f.StringVar(&attemptID, "attempt-id", "", "distinct new attempt UUID")
-		f.StringVar(&stage, "stage", "", "attachment or host")
-		f.StringVar(&reconcileMode, "mode", "", "observe or host")
+		f.StringVar(&stage, "stage", "", "attachment")
+		f.StringVar(&reconcileMode, "mode", "", "observe")
 		f.StringVar(&planFile, "plan-file", "", "complete saved preview response or plan; - for stdin")
 		f.BoolVar(&apply, "apply", false, "apply a complete saved plan")
 	default:
 		return emitLifecycle(out, stderr, lifecycleError("action_unavailable", "Lifecycle action is unavailable at this checkpoint"))
-	}
-	if action == "open" || action == "create" {
-		f.StringVar(&host, "host", "", "explicit configured adapter; no implicit launch")
-		f.StringVar(&endpoint, "host-endpoint", "", "explicit endpoint identity")
-		f.StringVar(&incarnation, "host-instance", "", "expected host incarnation")
-		f.StringVar(&presentationMode, "presentation-mode", "", "create or exact known reuse (default create)")
-		f.StringVar(&reuseSource, "reuse-source-operation-id", "", "successful source presentation UUID for reuse")
-		f.StringVar(&readyRetry, "ready-retry-operation-id", "", "successful attachment retry UUID")
 	}
 	if err := f.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -170,7 +159,7 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	}
 	// JSON encoding substitutes malformed CLI bytes with U+FFFD. Check original
 	// arguments before marshaling so a different valid checkout cannot be selected.
-	for _, value := range []string{dir, dataRoot, stateRoot, cursor, path, branch, checkoutID, mode, base, root, operationID, checkoutRef, inspectID, planFile, attemptID, stage, reconcileMode, host, endpoint, incarnation, presentationMode, reuseSource, readyRetry, originOperationID} {
+	for _, value := range []string{dir, dataRoot, stateRoot, cursor, path, branch, checkoutID, mode, base, root, operationID, checkoutRef, inspectID, planFile, attemptID, stage, reconcileMode, originOperationID} {
 		if !utf8.ValidString(value) {
 			return emitLifecycle(out, stderr, lifecycleError("invalid_request", "CLI arguments must be valid UTF-8"))
 		}
@@ -226,27 +215,6 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	if apply {
 		return emitLifecycle(out, stderr, lifecycleError("invalid_request", "Apply requires --plan-file and the original explicit operation UUID"))
 	}
-	var presentation *worktree.PresentationParams
-	hostSelected, presentationModeSet := false, false
-	f.Visit(func(value *flag.Flag) {
-		switch value.Name {
-		case "host", "host-endpoint", "host-instance", "presentation-mode", "reuse-source-operation-id", "ready-retry-operation-id":
-			hostSelected = true
-		}
-		presentationModeSet = presentationModeSet || value.Name == "presentation-mode"
-	})
-	if hostSelected {
-		if host == "" || endpoint == "" || incarnation == "" {
-			return emitLifecycle(out, stderr, lifecycleError("invalid_request", "Host selection requires adapter, endpoint and expected incarnation"))
-		}
-		if presentationModeSet && presentationMode == "" {
-			return emitLifecycle(out, stderr, lifecycleError("invalid_request", "Explicit presentation mode must not be empty"))
-		}
-		if presentationMode == "" {
-			presentationMode = "create"
-		}
-		presentation = &worktree.PresentationParams{AdapterID: host, EndpointID: endpoint, HostInstance: incarnation, Mode: presentationMode, ReuseSourceOperationID: reuseSource, ReadyRetryOperationID: readyRetry}
-	}
 	if action != "capabilities" {
 		var err error
 		req.SourceDir, err = filepath.Abs(dir)
@@ -275,9 +243,9 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	case "operation.inspect":
 		params = worktree.InspectParams{OperationID: inspectID}
 	case "open":
-		params = worktree.OpenParams{Path: path, Branch: branch, CheckoutID: checkoutID, Presentation: presentation}
+		params = worktree.OpenParams{Path: path, Branch: branch, CheckoutID: checkoutID}
 	case "create":
-		params = worktree.CreateParams{BranchMode: mode, Branch: branch, Base: base, Path: path, WorktreeRoot: root, Presentation: presentation}
+		params = worktree.CreateParams{BranchMode: mode, Branch: branch, Base: base, Path: path, WorktreeRoot: root}
 	case "remove":
 		if mode != "operator_quiescent" && mode != "recover_leftover" || (mode == "recover_leftover") != (originOperationID != "") {
 			return emitLifecycle(out, stderr, lifecycleError("invalid_request", "Leftover recovery requires its explicit mode and original create UUID; ordinary removal accepts no recovery origin"))
@@ -301,7 +269,7 @@ func runWorktree(command string, args []string, dir, dataRoot, stateRoot string,
 	if action == "operation.retry" || action == "operation.reconcile" {
 		req.OperationID, req.AttemptID = operationID, attemptID
 	}
-	if action == "create" || action == "remove" || action == "open" && presentation != nil {
+	if action == "create" || action == "remove" {
 		if operationID == "" {
 			var err error
 			operationID, err = worktree.NewOperationID()

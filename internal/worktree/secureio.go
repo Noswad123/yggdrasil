@@ -15,10 +15,12 @@ import (
 // same semantics as publishPrivate: Link for exclusive create, Rename for CAS.
 // An ambiguous error is conservatively treated as possible publication.
 type secureIOHooks struct {
-	fileSync func(*os.File) error
-	dirSync  func(string) error
-	publish  func(string, string, bool) error
-	cleanup  func(string) error
+	fileSync     func(*os.File) error
+	dirSync      func(string) error
+	publish      func(string, string, bool) error
+	cleanup      func(string) error
+	initializing func(Namespace)
+	unlock       func(string) error
 }
 
 func digestRepositoryPath(path string) string {
@@ -131,6 +133,8 @@ type stateLeaf uint8
 const (
 	receiptLeaf stateLeaf = iota
 	registryLeaf
+	placementPreferencesLeaf
+	presentationPreferencesLeaf
 )
 
 func leafSpec(kind stateLeaf, id string) (string, int64, error) {
@@ -143,8 +147,23 @@ func leafSpec(kind stateLeaf, id string) (string, int64, error) {
 		if id == "" {
 			return "checkouts.json", MaxRegistryBytes, nil
 		}
+	case placementPreferencesLeaf:
+		if id == "" {
+			return "preferences.json", maxPlacementPreferencesBytes, nil
+		}
+	case presentationPreferencesLeaf:
+		if id == "" {
+			return "ui-preferences.json", MaxUIPreferencesBytes, nil
+		}
 	}
 	return "", 0, ErrStateBlocked
+}
+
+func leafDirectory(ns Namespace, kind stateLeaf) string {
+	if kind == placementPreferencesLeaf || kind == presentationPreferencesLeaf {
+		return ns.Root
+	}
+	return filepath.Join(ns.Root, "operations")
 }
 
 func readNamespaceRegistry(ns Namespace) (StateFile, error) {
@@ -160,7 +179,7 @@ func readNamespaceLeaf(ns Namespace, kind stateLeaf, id string) (StateFile, erro
 	if err != nil || namespaceScope(ns) != nil {
 		return StateFile{}, ErrStateBlocked
 	}
-	file, readErr := readPrivateFile(filepath.Join(ns.Root, "operations", name), limit)
+	file, readErr := readPrivateFile(filepath.Join(leafDirectory(ns, kind), name), limit)
 	if namespaceScope(ns) != nil || validateAncestors(ancestors) != nil {
 		return StateFile{}, ErrStateBlocked
 	}
@@ -279,7 +298,7 @@ func (o *Owner) writeRegistryFile(data []byte, expected *StateFile) (Publication
 	return o.writeStateLeaf(registryLeaf, "", data, expected)
 }
 
-func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected *StateFile) (Publication, error) {
+func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected *StateFile, prepublish ...func() error) (Publication, error) {
 	o.lastPublication = StateFile{}
 	if o.validate() != nil {
 		o.poisoned = true
@@ -290,7 +309,8 @@ func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected 
 		return NotPublished, ErrStateBlocked
 	}
 	dir := filepath.Join(o.ns.Root, "operations")
-	target := filepath.Join(dir, name)
+	targetDir := leafDirectory(o.ns, kind)
+	target := filepath.Join(targetDir, name)
 	if expected != nil {
 		actual, err := readPrivateFile(target, limit)
 		if err != nil {
@@ -346,6 +366,10 @@ func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected 
 	fail := func(publication Publication) (Publication, error) {
 		o.poisoned = true
 		_ = cleanup()
+		if targetDir != dir {
+			_ = dirSync(dir)
+			_ = dirSync(targetDir)
+		}
 		return publication, ErrStateBlocked
 	}
 	n, writeErr := f.Write(data)
@@ -362,6 +386,14 @@ func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected 
 	tempIdentity, identityErr := secureIdentity(tempInfo)
 	if err != nil || identityErr != nil || staged.Identity != tempIdentity || !bytes.Equal(staged.Data, data) || o.validate() != nil {
 		return fail(NotPublished)
+	}
+	for _, check := range prepublish {
+		if err := check(); err != nil {
+			if cleanup() != nil || dirSync(dir) != nil || o.validate() != nil {
+				return fail(NotPublished)
+			}
+			return NotPublished, err
+		}
 	}
 	if expected != nil {
 		actual, err := readPrivateFile(target, limit)
@@ -396,6 +428,9 @@ func (o *Owner) writeStateLeaf(kind stateLeaf, id string, data []byte, expected 
 		return fail(PublishedUnconfirmed)
 	}
 	if dirSync(dir) != nil || o.validate() != nil {
+		return fail(PublishedUnconfirmed)
+	}
+	if targetDir != dir && (dirSync(targetDir) != nil || o.validate() != nil) {
 		return fail(PublishedUnconfirmed)
 	}
 	o.lastPublication = StateFile{Identity: actual.Identity, Data: append([]byte(nil), actual.Data...)}

@@ -273,7 +273,7 @@ func (l *Ledger) capacity(records []Receipt) error {
 	// Reserve full encoded result/reconciliation slots before any worker ticket.
 	// Preferences reserve their fixed maximum even before the file exists.
 	// Filesystem blocks/ENOSPC are not guaranteed by this logical accounting.
-	overhead := int64(len(l.owner.manifest.Data) + len(l.owner.pin.Data) + len(l.owner.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes)
+	overhead := int64(len(l.owner.manifest.Data) + len(l.owner.pin.Data) + len(l.owner.lock.Data) + MaxRegistryBytes + maxPlacementPreferencesBytes + MaxUIPreferencesBytes)
 	if len(records)+1 > l.limits.records || active+1 > l.limits.active || int64(len(records)+1)*MaxReceiptBytes+overhead > l.limits.totalBytes || int64(active+1)*MaxReceiptBytes > l.limits.activeBytes {
 		return ErrCapacityExceeded
 	}

@@ -1,111 +1,86 @@
-# Existing-checkout registration for hosted open
+# Legacy existing-checkout registration history
 
 ## Overview
 
-Explicit reviewed hosted `open` can register an existing, unregistered main,
-linked or detached Git checkout on apply. Registration is metadata-only: it records
-`register_existing`, not a successful Git create. Git and attachment stay
-`not_attempted`; no `Capture`, `Attach`, private-store initialization or attachment
-consent is supplied. Directory-only open and inventory reads never register.
-
-This requires an explicitly configured host catalog. The standalone binary has no
-production adapter, ambient destination or default launch. Source behavior is not
-installed acceptance; [current validation remains main-owned](../index.md).
+Fresh hosted-open registration/adoption is retired. Registration admission and its
+host executor have been removed; directory-only Open and inventory never register
+existing checkouts. This page documents retained origins and interruption evidence,
+not a workflow for new adoption or provider integration.
 
 ## API / Interfaces
 
-Public action remains `open`, with original `OpenParams` selecting a canonical path
-or unique branch and explicit create-mode presentation. The complete saved preview
-contains `registration` evidence, original open choices, proposed checkout UUID,
-namespace/scope digest, root/admin identities, main/linked role, detached status,
-physical parent and positive private-store absence. Apply must return that whole
-plan with its original operation UUID and Expected guards, not rebuild the choices.
-Initial registration does not accept reuse/readiness-retry lineage.
+The retained parent action is `register_existing`; `existing_registration` records
+root/admin identity, main/linked role, detached status and positive original
+private-store absence. Original open choices and proposed checkout UUID stay part
+of canonical intent. Registration was metadata-only, not successful Git creation:
+Git/attachment remain `not_attempted`, with no attachment consent or effects.
+Absence evidence is not private approval.
 
-The retained parent action is `register_existing`; `existing_registration` holds
-the absence and physical evidence. `AttachmentConsent` and attachment effects are
-nil. Absence is proved by the read-only `ObserveUnconfigured` seam, which refuses
-any existing repository store, including initialized, empty/partial or unsafe state,
-without importing its contents. Absence evidence is not private approval.
-
-Explicit registration publication writes registry **version 2**. An adopted entry
-has eight fields: `checkout_id`, `registration_operation_id`, `origin_kind`
-(`register_existing`), `path`, `checkout_ref`, `branch`, `head`, `retired`.
-It has no `creation_operation_id`. Created entries retain the old seven fields,
-including `creation_operation_id` and no origin tag, even when coexisting in v2.
-Version-1 reads do not upgrade the registry; ordinary creation does not itself
-upgrade v1. Older readers fail closed on v2/new action/evidence. Do not strip fields,
-rewrite origin or delete metadata to force compatibility.
+Registry version 2 adopted entries retain `checkout_id`,
+`registration_operation_id`, `origin_kind: register_existing`, `path`,
+`checkout_ref`, `branch`, `head` and `retired`; they have no
+`creation_operation_id`. Created entries retain their seven-field shape and
+creation origin, including inside v2. Registry v1/v2 reads and ordinary native
+creation do not migrate or rewrite retained origin bytes. Tombstones and capacity
+are preserved; older strict readers may refuse unsupported shapes. Never strip
+fields or convert adoption into native-created provenance.
 
 ## Data Flow
 
-1. Preview qualifies current Git inventory, canonical target/parent, exact physical
-   root/admin/ref, branch/HEAD and role, registry/receipt conflicts and store absence.
-   It allocates a proposed UUID in the reviewed plan but reserves/writes nothing.
-2. Apply checks historical identity first. Fresh admission repeats the review under
-   a guarded coordination fence **before namespace initialization**, including
-   capacity/revision and physical parent checks. Concurrent initialization, changed
-   HEAD, replaced parent or drift refuses rather than blessing a fresh baseline.
-3. Namespace initialization may create previously missing shared ancestors only
-   along the owner's captured StateRoot creation path. The before/after physical
-   maps must independently validate the absence digests; no arbitrary ancestor
-   replacement or newly appearing private store is accepted.
-4. Publish prepared registration, the exact v2 entry and then parent completion by
-   guarded CAS. These are separate publications. An interruption retains prepared
-   or published evidence; replay never completes it automatically.
-5. After healthy release of registration ownership, admit an independent
-   deterministic `hosted_open` child derived from the registration UUID and original
-   destination. All host IPC, including capabilities/binding probes and `Present`,
-   occurs outside lifecycle-owner, managed-hook and private-store leases.
-6. Return parent `receipt`, optional `presentation_receipt` and composed phases.
-   Child admission/capacity/presentation faults retain registration. Historical
-   replies coherently join the parent and child history; a missing stage reports
-   partial/not-attempted, never an instruction to resume it.
-
-Generic hosted create/reuse and host reconciliation use explicit typed parent
-qualification (`parent_kind: register_existing`), not fake create readiness or
-fabricated consent. Existing history fences, correlated host settlement and
-explicit reviewed retry rules remain in force. A new reviewed open is distinct
-from replaying the original registration/open.
+1. Read-only inspection/replay joins the original registration receipt, registry
+   and any deterministic presentation child through a double-fenced scope, with
+   source and data/state-root correlation.
+2. Retain prepared registration before registry publication, prepared registration
+   after exact entry publication, or complete registration as distinct historical
+   cuts. Interrupted publication is not automatically completed or rolled back.
+3. Compose parent `receipt` and optional `presentation_receipt` without changing
+   origin or phase facts. Missing child is partial/not-attempted presentation;
+   uncertain child stays uncertain. Neither result resumes presentation.
+4. Exact retained host attempt replay must match the retained proof and revision
+   through final composition; a replaced latest slot is not equivalent history.
 
 ## Edge Cases
 
-- Adoption grants identity and hosted presentation eligibility, **not deletion
-  authority**. Main and adopted linked checkouts remain refused by normal removal.
-- Initialized/partial/unsafe stores, stale scope, replaced roots/admin/parents,
-  conflicting IDs/refs and pending Git history refuse. Detached selection has an
-  empty branch; role and identity evidence still must agree exactly.
-- Publication or stage faults do not roll back registration or rerun Git. A missing
-  historical presentation child is never automatically launched; unknown child
-  outcomes retain all-history host fences.
-- Registration is cooperative metadata control, not exclusion of hostile external
-  filesystem writers, a general store migration or proof of runtime quiescence.
+- New well-formed JSON open with presentation returns `action_unavailable` before
+  effects, without directory-open fallback. Exact valid legacy intent can still
+  replay read-only; CLI host flags are removed and unknown. Standalone Open accepts
+  no operation/apply flags. See the [public contract](worktree-checkpoint.md).
+- Main and adopted linked checkouts remain ineligible for normal native removal;
+  registration is not creation or leftover-create provenance. Labels/order grant
+  no adoption/deletion authority either.
+- Known successful or unresolved child host history remains a removal blocker
+  forever with this binary. Acknowledgement, force or provider absence cannot clear
+  it. Validated settled failed/no-effect history clears only the host component,
+  not native provenance or other guards.
+- Replaced roots/admin/parents, changed continuity, malformed raw evidence, cycles,
+  broken joins and over-budget metadata refuse; no repair, migration, data erasure,
+  stale-lock breaking or owner recovery is supplied.
 
 ## Example usage
 
-Schematic only: requires a configured adapter, an existing disposable test checkout
-and positive absence of its selected private store. These commands were not run.
-The final apply **writes lifecycle metadata and may present to the selected host**,
-but does not create Git checkouts or attach private files:
-
 ```sh
-ygg -C /path/to/test/repo worktree open --path /path/to/test/existing --host ADAPTER --host-endpoint ENDPOINT --host-instance INCARNATION --operation-id 22222222-2222-4222-8222-222222222222 --json > open-preview.json
-# Review original open choices, proposed UUID, target evidence and warnings.
-ygg worktree open --plan-file open-preview.json --operation-id 22222222-2222-4222-8222-222222222222 --apply --json
+ygg -C /path/to/original/source worktree operation inspect REGISTRATION_UUID --json
 ```
 
-Use identical data/state roots in preview and apply if customized. Host flags alone
-do not configure an adapter in the standalone CLI. See the
-[saved-plan contract](worktree-checkpoint.md#api--interfaces).
+Use the original data/state roots if customized. This is historical observation,
+not registration, launch, settlement or deletion authority. There is no fresh
+registration command example because that effect path is retired.
 
 ## Related files
 
-- [`registration.go`](../../internal/worktree/registration.go): review, fenced admission and metadata publication.
-- [`registration_state.go`](../../internal/worktree/registration_state.go): original choices, evidence and typed parent validation.
-- [`public_registration.go`](../../internal/worktree/public_registration.go): deterministic child and historical composition.
-- [`observe_unconfigured.go`](../../internal/store/observe_unconfigured.go): read-only absence and ancestor-map validation.
-- [`registry.go`](../../internal/worktree/registry.go): strict v1/v2 entry shapes and joined origin references.
-- [`public_workflow.go`](../../internal/worktree/public_workflow.go), [`worktree.go`](../../cmd/ygg/worktree.go): public routing and saved-plan flags.
-- [Host presentation](worktree-host-presentation.md), [creation](worktree-create.md), [removal](worktree-removal.md).
+- [`legacy_registration_state.go`](../../internal/worktree/legacy_registration_state.go): strict original choices, evidence and typed parent validation.
+- [`legacy_registration_presentation.go`](../../internal/worktree/legacy_registration_presentation.go): retained child selection and historical composition.
+- [`legacy_host_history.go`](../../internal/worktree/legacy_host_history.go), [`legacy_host_lineage.go`](../../internal/worktree/legacy_host_lineage.go): joined historical lookup and relationships.
+- [`registry.go`](../../internal/worktree/registry.go): strict v1/v2 origins, prepared-publication joins and tombstones.
+- [`public_workflow.go`](../../internal/worktree/public_workflow.go), [`preview.go`](../../internal/worktree/preview.go), [`worktree.go`](../../cmd/ygg/worktree.go): public refusal/replay, inspection and read-only CLI Open.
+- [Legacy host history](worktree-host-presentation.md), [creation](worktree-create.md), [removal](worktree-removal.md).
+
+The main owner's current six-package full-check/race gates and Darwin arm64
+CLI/core/UI/store compile-only checks passed, including prepared-registration
+fixtures before and after registry publication. See
+[current validation](../index.md#current-host-cleanup-validation), distinct from
+earlier registration-orchestration evidence. Exact evidence stays in the canonical
+ticket; native macOS, minimum Go 1.23, human/installed acceptance and full
+ARC-0047/0048 completion remain unqualified.
 
 [Architecture index](index.md)

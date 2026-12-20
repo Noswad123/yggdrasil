@@ -78,7 +78,11 @@ func readPreparedAbandonmentScope(o *Owner, id string) (preparedAbandonmentScope
 	}
 	// Existing reservations allow equality and do not consult custom admission
 	// limits or charge another slot. Absolute metadata safety bounds still apply.
-	if !reconciliationReservationFits(len(records), active, int64(len(manifest.Data)+len(pin.Data)+37)) {
+	fits, err := existingPreferencesReservationFits(ns, len(records), active, int64(len(manifest.Data)+len(pin.Data)+37))
+	if err != nil {
+		return preparedAbandonmentScope{}, err
+	}
+	if !fits {
 		return preparedAbandonmentScope{}, ErrCapacityExceeded
 	}
 	hook, err := readPrivateFile(filepath.Join(o.repo.CommonDir, managedHookLockName), 64)

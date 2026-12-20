@@ -172,15 +172,15 @@ func (e Engine) createReviewedWithHooks(ctx context.Context, req Request, hooks 
 		if record.IntentDigest != hash {
 			return createStateError(req, ErrOperationConflict)
 		}
+		if combinedCreate(record) {
+			return e.combinedCreateReply(ctx, req, record, true, "")
+		}
 		return createReceiptReply(req, record, true, "")
 	} else if readErr != ErrOperationNotFound {
 		return createStateError(req, readErr)
 	}
-	if params.Presentation != nil && (e.hosts == nil || len(e.hosts.entries) == 0) {
-		return failure(req, "action_unavailable", "No presentation adapters are configured")
-	}
-	if err := e.preflightCreatePresentation(ctx, params.Presentation); err != nil {
-		return createStateError(req, err)
+	if params.Presentation != nil {
+		return failure(req, "action_unavailable", "Host execution is retired; retained operations are inspect-only")
 	}
 	if _, err := mutationEnvironment(); err != nil {
 		return createStateError(req, err)

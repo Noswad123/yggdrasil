@@ -4,14 +4,16 @@
 
 The current `ygg.worktree.v1` checkpoint is `reviewed_public_workflow`, not the
 earlier read-only/internal-create gate. Strict saved-plan CLI/JSON routes support
-create, protected remove, hosted open, attachment/host retry and observe/host
-reconciliation. Git performs checkout effects; Yggdrasil records bounded identity,
+native create, protected remove, attachment retry and observation-only
+reconciliation, plus directory-only Open and historical inspection.
+Git performs checkout effects; Yggdrasil records bounded identity,
 consent and phase evidence. This is not a complete general worktree manager.
 Existing private-file commands and ordinary-Git attachment retain their semantics.
 
-There are **no production adapters, ambient host selection or default launch**.
-The standalone binary advertises no presentation adapters. Hosted operations
-require an explicitly injected catalog; unavailable hosts refuse without fallback.
+**Host execution is retired:** catalogs, adapter interfaces, executors and fresh
+registration admission are removed. No presentation adapters are advertised.
+New well-formed JSON host requests return `action_unavailable` before effects,
+without fallback. Retained shapes support exact read-only historical replay only.
 Linux and Darwin are source targets, Windows unsupported. Native macOS, minimum
 Go 1.23, installed acceptance and full ARC-0047 completion remain unqualified.
 See [main-owned validation status](../index.md).
@@ -26,9 +28,9 @@ ygg -C SOURCE worktree list --limit 128 --json
 ygg -C SOURCE worktree open --branch existing-branch --json
 ygg -C SOURCE worktree create --branch-mode new --branch feature/example --operation-id UUID --json
 ygg -C SOURCE worktree remove --path PATH --checkout-ref REF --quiescent --operation-id UUID --json
-ygg worktree create|remove|open --plan-file FILE|- --operation-id UUID --apply --json
-ygg -C SOURCE worktree operation retry UUID --stage attachment|host --attempt-id ATTEMPT_UUID --json
-ygg -C SOURCE worktree operation reconcile UUID --mode observe|host --attempt-id ATTEMPT_UUID --json
+ygg worktree create|remove --plan-file FILE|- --operation-id UUID --apply --json
+ygg -C SOURCE worktree operation retry UUID --stage attachment --attempt-id ATTEMPT_UUID --json
+ygg -C SOURCE worktree operation reconcile UUID --mode observe --attempt-id ATTEMPT_UUID --json
 ygg worktree operation retry|reconcile UUID --plan-file FILE|- --attempt-id ATTEMPT_UUID --apply --json
 ygg -C SOURCE worktree operation inspect UUID --json
 ygg --data-root DATA_ROOT --state-root STATE_ROOT worktree api
@@ -42,21 +44,12 @@ exactly one path, unique branch or checkout UUID and returns a directory: it doe
 not change the shell, attach, infer runtime association or launch a host. Text
 output refuses terminal-control paths; JSON represents them safely.
 
-Create/open host flags are explicit:
-
-```text
---host ADAPTER --host-endpoint ENDPOINT --host-instance INCARNATION
-[--presentation-mode create|reuse] [--reuse-source-operation-id UUID]
-[--ready-retry-operation-id UUID]
-```
-
-Mode defaults to `create` when host selection is supplied. Initial combined create
-supports only `create`, with neither reuse nor readiness-retry lineage. Hosted open
-supports exact known reuse and qualified attachment-retry readiness. An unregistered
-main, linked or detached target can instead enter the explicit
-[registration path](worktree-registration.md) on hosted-open apply: create-mode
-presentation only, positive private-store absence and no Git/attachment effects.
-Already registered targets use their qualified typed parent lineage.
+CLI host-selection, presentation-mode and reuse/readiness-lineage flags are removed:
+they produce unknown-flag usage errors. Standalone Open accepts no operation ID,
+attempt ID, apply or saved-plan flags. `CreateParams.Presentation` and
+`OpenParams.Presentation` remain in shared JSON types to decode canonical old intent,
+not to admit new hosted work or [registration](worktree-registration.md). JSON host
+retry/reconcile choices likewise remain historical only.
 
 Removal also accepts `--mode recover_leftover --origin-operation-id CREATE_UUID
 --checkout-ref REF --quiescent [--path PATH | --checkout-id UUID] [--force]`, with
@@ -94,7 +87,7 @@ the reviewed execution scope. The CLI constructs full `Expected` guards from the
 
 Responses carry `contract`, `version`, `request_id`, `disposition`, typed results
 and safe errors. `receipt` is durable evidence, not a live worker assertion.
-Combined create or registration/open may also return `presentation_receipt`;
+Historical combined create or registration/open may also return `presentation_receipt`;
 composed phases/outcome do not rewrite the parent receipt. Successful leftover
 recovery returns `recovery_origin_receipt` with its permanent joined proof, without
 changing the origin's unknown Git outcome. `next_actions` currently offers safe
@@ -113,8 +106,8 @@ inspect the envelope and phases, not exit status alone.
    metadata. Public remove preview now uses the protected review, not just the older
    prospective path check. Pagination returns whole records and a revision-bound
    cursor; drift returns `stale_revision`, not a silently continued snapshot.
-3. Apply looks up matching historical intent before new defaults, capacity, host
-   calls or effects. Replay returns recorded evidence, including prepared/unknown
+3. Apply looks up matching historical intent before new defaults, capacity or
+   effects. Replay returns recorded evidence, including prepared/unknown
    outcomes; it never resumes Git, attachment or a missing presentation stage.
    Safe schemas, namespace and joined relations still validate: replay is not
    unchecked bytes or a promise of zero Git qualification probes.
@@ -123,15 +116,17 @@ inspect the envelope and phases, not exit status alone.
    store or positive absence), publishes pending uncertainty before Git, registers
    exact checkout identity and uses bounded guarded attachment. Follow-up stages
    use matching original consent, never newly expanded approval.
-5. Combined create uses an independent deterministic hosted child after all create
-   leases return. A missing child yields partial/not-attempted presentation; only an
-   explicit reviewed host retry can admit that absent stage. Unknown records keep
-   fences. Host reconciliation inspects the original call, never presents again.
-6. Removal collects generic closure/unbound attestations **outside all owner/private
-   leases**, freezes their correlated digest, then applies protected removal under
-   ownership. With no catalog and no known binding, `operator_quiescent` is allowed
-   but runtime visibility is explicitly unverified, not proof of no writers.
-   Known or unknown binding evidence cannot be bypassed by no host or force.
+5. Legacy combined-create/registration replay composes only retained parent/child
+   evidence through a valid joined scope. Missing child is partial/not-attempted;
+   no host stage is admitted or resumed. Retained host reconciliation replay must
+   match the exact attempt proof and receipt revision through final composition,
+   not substitute the current latest slot or a newer child.
+6. Removal captures a full-scope operator-quiescence proof outside owner/private
+   leases, then revalidates under ownership; it fabricates no closed/unbound host
+   attestation. Runtime visibility remains unverified. Known successful or unresolved
+   host history blocks removal forever with this binary. Force, acknowledgement and
+   provider absence are not closure. Validated settled failed/no-effect history
+   permits only that host component; all native removal guards still apply.
 
 ### Placement preferences and roots
 
@@ -148,32 +143,35 @@ is strict version-1 JSON, at most **32 KiB**, with optional absolute `worktree_r
 Placement precedence is explicit `path` or `worktree_root` (mutually exclusive),
 then preferences, then sibling placement. Explicit placement does not consume
 preferences. A selected root derives `<root>/<main-repository-name>/<branch-slug>`;
-fallback derives a sibling `<repository-name>-<branch-slug>`. Preferences do not
-initialize state. Namespace creation permits an exact physically owned/private
+fallback derives a sibling `<repository-name>-<branch-slug>`. Reading preferences
+does not initialize state. Explicit Settings Save may initialize namespace/pin
+metadata only. Namespace creation permits an exact physically owned/private
 preferences-only seed, not arbitrary existing directories or partial-state
-adoption. Logical metadata accounting reserves the full 32 KiB even when absent.
+adoption. New-admission accounting reserves 32 KiB each for placement and separate
+UI preferences even when absent; legacy existing-slot reads/finalization retain
+the earlier absent-UI reservation. See [Preferences and Settings](worktree-preferences.md).
 Historical replay does not reinterpret today's preferences.
 
 ## Edge Cases
 
 - Ten-second read/review budgets and one shared **120-second apply budget** cover
-  lookup, Git, attachment and initial presentation; nested stages may shorten,
+   lookup, Git and attachment; nested stages may shorten,
   never renew it. Complete stdin/EOF precedes the probe budget; this is not an
   input-stream deadline or hard real-time guarantee.
 - Advertised limits include 64 KiB request, 1 MiB response, 4 KiB path/ref, 8 MiB
   inventory, 4,096 entries and 128 page rows; child stdout/stderr retain 64 KiB each.
   Receipts reserve 64 KiB each (8 KiB growth), at most 1,000 records, 128 active/
-  8 MiB, and 64 MiB total logical metadata including 4 MiB registry and 32 KiB
-  preferences reservations. Registry supports 4,096 entries. Combined limits can
+   8 MiB, and 64 MiB total logical metadata including 4 MiB registry and two 32 KiB
+   preference reservations for new admission. Registry supports 4,096 entries. Combined limits can
   refuse earlier; logical reservations do not guarantee disk/sync success.
-- Host result is bounded to 4,096 bytes, host recovery to 2,047 bytes and ordinary
-  reconciliation to 4 KiB. Query capabilities for the complete advertised limits.
-  Host action advertisement depends on actual configured adapters, not flag presence.
+- Retained host result is bounded to 4,096 bytes, host recovery to 2,047 bytes and
+  ordinary reconciliation to 4 KiB. Query capabilities for the advertised limits;
+  legacy budgets are not shrunk and empty adapter lists are not an integration seam.
 - Unknown Git, attachment or host results retain fences; only the validated
   permanent leftover-recovery join releases the eligible origin's logical fences
-  without rewriting its unknown Git history. Positive host no-effect
-  settlement requires a permanent late-call tombstone on the original call, not
-  transient absence. No recursive-delete fallback, lock breaking, owner takeover,
+  without rewriting its unknown Git history. No new host settlement proof can be
+  published; retained settled failed/no-effect evidence must validate exactly.
+  No recursive-delete fallback, lock breaking, owner takeover,
    agent stopping or setup runner exists. Explicit `recover_leftover` is limited to
    a durable settled-create witness and the still-registered exact linked target;
    appearance alone, legacy receipts and de-registered orphan filesystems refuse.
@@ -193,6 +191,14 @@ gates. Prior focused/full/race results and Darwin compile-only evidence do not
 qualify the latest source, native macOS or minimum Go. The main owner maintains
 the validation ledger; this page creates no plan or ticket.
 
+Current host-cleanup six-package full-check/race gates and Darwin arm64 CLI/core/UI/
+store compile-only checks passed in the main owner's run; see
+[current validation](../index.md#current-host-cleanup-validation). Retained
+fixtures/goldens and native public/UI tests remain. Registry v1/v2 origins and
+tombstones stay readable without migration, rewrites or capacity shrink. Native
+macOS, minimum Go 1.23, human/installed acceptance and full ARC-0047/0048 completion
+remain unqualified.
+
 ## Example usage
 
 Use an existing disposable test repository and reviewed absolute paths, not real
@@ -208,18 +214,18 @@ ygg -C /path/to/test/repo worktree operation inspect 11111111-1111-4111-8111-111
 
 Use the same explicit data/state roots for both steps if customized. Repeating the
 apply returns history, not another creation. For recovery, first inspect; preview
-`operation retry UUID --stage attachment|host --attempt-id NEW_UUID` or
-`operation reconcile UUID --mode observe|host --attempt-id NEW_UUID`, review the
+`operation retry UUID --stage attachment --attempt-id NEW_UUID` or
+`operation reconcile UUID --mode observe --attempt-id NEW_UUID`, review the
 saved response, then explicitly apply with the identical attempt UUID. Eligibility
-may refuse; a fresh UUID alone cannot clear uncertainty. Host examples are not
-runnable against the standalone binary without a configured adapter.
+may refuse; a fresh UUID alone cannot clear uncertainty. Host execution is retired,
+not enabled by configuring a provider.
 
 ## Related files
 
 - [Creation and registry](worktree-create.md), [attachment](worktree-attachment.md),
   [ownership](worktree-ownership.md): identity, consent and cooperative fences.
-- [Registration](worktree-registration.md) and [leftover recovery](worktree-leftover-recovery.md):
-  the two narrow positive paths and their remaining conservative refusals.
+- [Registration history](worktree-registration.md) and [leftover recovery](worktree-leftover-recovery.md):
+  retained adoption origins versus the still-supported provenance-qualified remove mode.
 - [Host presentation](worktree-host-presentation.md), [retry](worktree-attachment-retry.md),
   [reconciliation](worktree-reconciliation.md), [removal](worktree-removal.md),
   [removal guards](worktree-removal-guards.md), [internal abandonment](worktree-prepared-recovery.md).
@@ -228,9 +234,9 @@ runnable against the standalone binary without a configured adapter.
   [`preview.go`](../../internal/worktree/preview.go),
   [`public_workflow.go`](../../internal/worktree/public_workflow.go): closed types,
   capabilities, dispatch, guards and replay.
-- [`create_presentation.go`](../../internal/worktree/create_presentation.go),
+- [`legacy_create_presentation.go`](../../internal/worktree/legacy_create_presentation.go),
   [`removal_bridge.go`](../../internal/worktree/removal_bridge.go),
   [`placement_preferences.go`](../../internal/worktree/placement_preferences.go):
-  composed stages, lease-free attestations and placement precedence.
+  historical composition, full-scope operator proof and placement precedence.
 
 [Architecture index](index.md)

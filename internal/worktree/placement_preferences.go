@@ -41,20 +41,10 @@ func (e Engine) placementWorktreeRoot(repo Repository) (string, error) {
 	if readErr == ErrOperationNotFound {
 		return "", nil
 	}
-	var preferences struct {
-		Version      int     `json:"version"`
-		WorktreeRoot *string `json:"worktree_root"`
-	}
-	if readErr != nil || strictJSON(file.Data, &preferences) != nil || preferences.Version != 1 {
+	if readErr != nil {
 		return "", ErrStateBlocked
 	}
-	if preferences.WorktreeRoot == nil {
-		return "", nil
-	}
-	if !validPathInput(*preferences.WorktreeRoot) {
-		return "", ErrStateBlocked
-	}
-	return *preferences.WorktreeRoot, nil
+	return decodePlacementPreferences(file.Data)
 }
 
 func (e Engine) createPlacementPath(s Snapshot, params CreateParams, branch string) (string, error) {

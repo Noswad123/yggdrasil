@@ -3,10 +3,10 @@
 ## Overview
 
 Public strict saved-plan CLI/JSON removal calls `Engine.applyRemoval`, which
-collects fresh generic host attestations outside leases before handing a frozen
+captures a full-scope operator-quiescence proof outside leases before handing a frozen
 review to `Ledger.applyProtectedRemoval` under a healthy owner. Public preview uses
 the same protected review. Checkpoint `reviewed_public_workflow` advertises removal
-apply, not production host integration, automatic resume or general cleanup.
+apply, not host execution, automatic resume or general cleanup.
 
 The only deletion effect is one `git worktree remove [--force] -- <reviewed-path>`
 through the existing owned-group runner. There is no branch deletion, unlock,
@@ -43,37 +43,35 @@ requires the original pending/unknown create, its durable `settled_create` witne
 and original private consent. It covers pre-registry and published/pre-create-ACK
 cuts, not registration parents or arbitrary unknown Git history.
 
-`removalHostChecker` is injected trusted in-process authority, not serialized
-operator permission. Its witness binds operation/repository/checkout/ref,
-`HostInstance`, `BindingRevision` and complete binding topology: `unbound` means
-zero bindings; `closed` means 1–128. This legacy checker rejects nil/default,
-unavailable, unknown or open runtime state; force does not bypass it. The Engine
-now supplies frozen bridge authority instead, including the separately qualified
-no-catalog case below. Host producers remain synthetic fixtures, not production
-integration. See [guard details](worktree-removal-guards.md).
+The Engine supplies process-local `frozenRemovalAuthority`, not serialized
+operator permission or a synthetic `closed`/`unbound` witness. The legacy
+`removalHostChecker` shape remains internal; it cannot override all-history fences
+or restore a production provider route. See [guard details](worktree-removal-guards.md).
 
-### Lease-free generic host bridge
+### Full-scope operator-quiescence proof
 
 `captureRemovalBridge` joins the exact registry, creation parent, root and retained
-host history. `collectRemovalAuthority` calls catalog capabilities,
-`InspectBinding` and generic `CheckRemoval` synchronously **before any store session
-or owner exists**. Every known binding must resolve its original destination and
-match exact root/ref/profile/binding evidence. Endpoints attest the entire target
-topology at one revision: closed known bindings or positive unbound topology,
-matching counts and no extra targets. The capture is rechecked around collection.
+host history. `collectRemovalAuthority` performs no adapter/network calls and
+creates no host observations. Known successful or unresolved history refuses;
+validated settled failed/no-effect history permits only the host component.
+The capture is rechecked around proof collection before a store session or owner
+is used for fresh protected review.
 
 The process-local frozen authority hashes namespace, operation/intent, target/root,
-required binding set and all correlated endpoint evidence. Apply collects it again
+full joined receipt scope and inventory revision. Apply collects it again
 outside leases, requires the identical reviewed result, acquires ownership and
-uses that frozen digest without adapter IPC under owner/private leases.
+uses that frozen digest under owner/private leases. `CheckRemoval` on the frozen
+object refuses to emit a host witness; its separate internal check validates the
+exact local request and digest.
 
-**No catalog plus no known binding permits `operator_quiescent` removal.** This is
+**No blocking retained host history permits `operator_quiescent` review.** This is
 an explicit operator assertion with runtime visibility **unverified**, not a host
-closure attestation or proof of no writers. Known binding history cannot be hidden
-by omitting the catalog/host; unknown prepared/pending history still refuses.
-Neither force nor quiescence bypasses these fences. Complete settled failed/no-effect
-history is not itself a binding block. No stop/close authority follows from receipts
-or the bridge, and no production host adapter is configured by the binary.
+closure attestation or proof of no writers. **Known successful or unresolved host
+history blocks removal forever with this binary.** No closure executor remains;
+force, quiescence acknowledgement or provider absence cannot clear it. Complete
+validated settled failed/no-effect history is not itself a binding block, but every
+native guard still applies. No stop/close authority follows from receipts, opaque
+runtime IDs or the proof. Host execution and fresh registration are retired.
 
 `protectedRemovalResult.Receipt` is the **last confirmed publication**, not a
 speculative ACK. `ObservedGit`, `TargetAbsent` and `RegistryRetired` are separate
@@ -126,7 +124,7 @@ they do not add another record or root reservation.
 
 ## Data Flow
 
-After lease-free host collection, one owner mutex covers guards, publications,
+After lease-free operator-proof collection, one owner mutex covers guards, publications,
 the Git effect and ACK. Apply uses one
 120-second parent context and one shared store session, preserving earlier
 cancellation and cumulative budgets. No `Capture`, fresh private approval,
@@ -237,11 +235,16 @@ evidence remain in the canonical ticket, not a blanket green claim or second led
 here. See also the [host validation boundary](worktree-host-presentation.md#validation-boundary) and
 [prepared-recovery validation boundary](worktree-prepared-recovery.md#validation-boundary).
 
-Unknown Git/attachment resolution, owner recovery, production host integration,
+Unknown Git/attachment resolution, owner recovery,
 broader managed cases, native macOS, minimum-Go qualification and full ARC-0047
 acceptance remain outstanding. Current Linux validation and remaining limits are
 [main-owned](../index.md). No installed,
-native macOS or minimum-Go acceptance is established. This documentation update
+native macOS or minimum-Go acceptance is established. Current host-cleanup
+six-package full-check/race gates and Darwin arm64 CLI/core/UI/store compile-only
+checks passed in the main owner's run, including actual native removal after
+validated settled failed/no-effect history. See
+[current validation](../index.md#current-host-cleanup-validation); human/installed
+acceptance and full ARC-0047/0048 completion remain unqualified. This documentation update
 runs no tests or builds and changes no installation or user store.
 
 ## Example usage
@@ -260,7 +263,7 @@ has the explicitly unverified runtime boundary above, not synthetic closure proo
 
 ## Related files
 
-- [`removal_bridge.go`](../../internal/worktree/removal_bridge.go): Engine wrapper, lease-free correlated attestations and frozen authority.
+- [`removal_bridge.go`](../../internal/worktree/removal_bridge.go): Engine wrapper, full-scope operator proof and retained-history fences.
 - [`public_workflow.go`](../../internal/worktree/public_workflow.go): strict public preview/apply and historical replay.
 - [`removal.go`](../../internal/worktree/removal.go): coordinator and Git effect.
 - [`removal_state.go`](../../internal/worktree/removal_state.go): typed evidence, parent witnesses and CAS transitions.

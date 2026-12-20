@@ -75,16 +75,16 @@ func TestLeftoverRealSettledCreateRecovery(t *testing.T) {
 				}
 				createWrite(t, filepath.Join(f.origin.Plan.Path, "ordinary"), "discard only after force\n", 0600)
 				params := f.params()
-				if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params, nil); err == nil {
+				if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params); err == nil {
 					t.Fatal("ordinary dirty loss bypassed force")
 				}
 				params.Force = true
 				refs := fixtureGit(t, f.root, "show-ref", "--head")
-				review, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params, nil)
+				review, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params)
 				if err != nil || review.SettledCreateDigest != settledCreateDigest(f.origin) {
 					t.Fatalf("review: %+v %v", review, err)
 				}
-				got, err := f.e.applyLeftoverRemoval(fixtureContext(t), review, nil)
+				got, err := f.e.applyLeftoverRemoval(fixtureContext(t), review)
 				removalExecPositive(t, got, err)
 				if got.OriginReceipt == nil || !leftoverRecovered(*got.OriginReceipt) || got.OriginReceipt.PendingPhase != "git" || got.OriginReceipt.Phases.Git.State != "unknown" || got.OriginReceipt.Status != f.origin.Status || got.OriginReceipt.WorkerEpoch != f.origin.WorkerEpoch {
 					t.Fatalf("origin outcome rewritten or proof absent: %+v", got.OriginReceipt)
@@ -102,7 +102,7 @@ func TestLeftoverRealSettledCreateRecovery(t *testing.T) {
 				}
 				marker := filepath.Join(f.origin.Plan.Path, "replacement")
 				createWrite(t, marker, "survive replay", 0600)
-				again, err := f.e.applyLeftoverRemoval(fixtureContext(t), review, nil)
+				again, err := f.e.applyLeftoverRemoval(fixtureContext(t), review)
 				if err != nil || !again.Historical || again.ObservedGit != nil || again.OriginReceipt == nil || !leftoverRecovered(*again.OriginReceipt) {
 					t.Fatalf("historical replay: %+v %v", again, err)
 				}
@@ -118,7 +118,7 @@ func TestLeftoverPrivateOriginPublicationReusesProvenSurvival(t *testing.T) {
 	for _, interrupted := range []bool{false, true} {
 		t.Run(map[bool]string{false: "published", true: "origin-publication-interrupted"}[interrupted], func(t *testing.T) {
 			f := newLeftoverFixture(t, true, false)
-			review, frozen, err := f.e.reviewRemovalAuthority(fixtureContext(t), f.root, arc47OtherOperation, f.params(), nil)
+			review, frozen, err := f.e.reviewRemovalAuthority(fixtureContext(t), f.root, arc47OtherOperation, f.params())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,7 +166,7 @@ func TestLeftoverPrivateOriginPublicationReusesProvenSurvival(t *testing.T) {
 			if err := l.owner.Close(); err != nil {
 				t.Fatal(err)
 			}
-			replay, err := f.e.applyLeftoverRemoval(fixtureContext(t), review, nil)
+			replay, err := f.e.applyLeftoverRemoval(fixtureContext(t), review)
 			if err != nil || !replay.Historical || replay.ObservedGit != nil || replay.Receipt == nil || replay.Receipt.Phases.Git.State != "succeeded" || replay.OriginReceipt == nil || leftoverRecovered(*replay.OriginReceipt) {
 				t.Fatalf("interrupted private origin publication resumed or lost successful child evidence: %+v %v", replay, err)
 			}
@@ -197,7 +197,7 @@ func TestSettledCreateEvidenceSurvivesObservationHistory(t *testing.T) {
 			if err := l.owner.Close(); err != nil {
 				t.Fatal(err)
 			}
-			review, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, f.params(), nil)
+			review, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, f.params())
 			if err != nil || review.ParentRevision != observed.Revision || review.SettledCreateDigest != beforeProof {
 				t.Fatalf("recovery could not review the revised origin with unchanged settled proof: %+v %v", review, err)
 			}
@@ -253,7 +253,7 @@ func TestLeftoverRefusesUnqualifiedCurrentAppearance(t *testing.T) {
 			case "hook-lock":
 				createWrite(t, filepath.Join(snapshot.Repository.CommonDir, managedHookLockName), "stale", 0600)
 			}
-			if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params, nil); err == nil {
+			if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, params); err == nil {
 				t.Fatal("unqualified current appearance admitted recovery")
 			}
 		})
@@ -387,7 +387,7 @@ func TestLeftoverExemptionDoesNotCoverUnrelatedPendingGit(t *testing.T) {
 	if err := l.owner.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, f.params(), nil); !errors.Is(err, ErrOperationBusy) {
+	if _, err := f.e.reviewLeftoverRemoval(fixtureContext(t), f.root, arc47OtherOperation, f.params()); !errors.Is(err, ErrOperationBusy) {
 		t.Fatalf("unrelated pending Git bypassed: %v", err)
 	}
 	if _, err := os.Lstat(f.origin.Plan.Path); err != nil {
@@ -399,7 +399,7 @@ func TestLeftoverInterruptedPublicationNeverDeletesAgain(t *testing.T) {
 	for _, stage := range []string{"retired-before-ACK", "ACK-before-proof"} {
 		t.Run(stage, func(t *testing.T) {
 			f := newLeftoverFixture(t, false, false)
-			review, frozen, err := f.e.reviewRemovalAuthority(fixtureContext(t), f.root, arc47OtherOperation, f.params(), nil)
+			review, frozen, err := f.e.reviewRemovalAuthority(fixtureContext(t), f.root, arc47OtherOperation, f.params())
 			if err != nil {
 				t.Fatal(err)
 			}

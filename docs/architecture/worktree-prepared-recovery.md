@@ -7,16 +7,16 @@ prepared operations** under an already-held healthy `Ledger` owner. It supports
 create, attachment-only retry and **typed** protected removal. It is not resume,
 started/unknown-worker recovery, owner recovery or permission to stop a worker.
 
-The separate [internal host-presentation slice](worktree-host-presentation.md)
+The retained [legacy host history](worktree-host-presentation.md)
 is intentionally excluded: even pristine prepared `hosted_open` receipts cannot
 receive this abandonment proof or create-only observation reconciliation. Hosted
-pending work has a separate explicit original-call settlement route; pristine
+pending work has no remaining settlement executor; pristine
 prepared host work remains fenced, not resumable. All-kind scope validation includes hosted records
 and parent continuity; foreign hosted evidence/proof payloads cannot bypass eligibility.
 
 There is no Engine wrapper or public action/mode **for abandonment**. Other reviewed
-lifecycle actions now support public CLI/JSON apply; production presentation
-adapters remain absent. Abandonment review/apply neither acquire nor
+lifecycle actions support native public CLI/JSON apply; host execution is
+retired. Abandonment review/apply neither acquire nor
 break locks, initialize state, take over ownership, invoke Git, inspect private-store
 configuration or hosts, clean targets, capture replacement approval (`Capture`),
 nor mint worker tickets. Metadata filesystem reads and the write/sync/staging work
@@ -187,9 +187,9 @@ evidence belong in the canonical ticket, not a duplicate validation ledger or
 blanket green claim here. See the
 [host validation boundary](worktree-host-presentation.md#validation-boundary).
 
-Git/attachment unknown-phase resolution, owner recovery, production host integration,
+Git/attachment unknown-phase resolution, owner recovery,
 broader managed cases and native macOS qualification remain outstanding. Abandonment
-remains internal-only; host settlement is separate, not prepared abandonment.
+remains internal-only; host settlement execution is retired, not replaced by abandonment.
 No native macOS, minimum-Go, installed acceptance or full-ticket completion claim
 follows. This documentation-only update executes no checks or builds.
 

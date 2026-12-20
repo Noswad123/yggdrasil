@@ -24,6 +24,7 @@ const (
 	MaxRegistryBytes         = 4 << 20
 	MaxRegistryEntries       = 4096
 	RegistryEntryReservation = 64 << 10
+	MaxUIPreferencesBytes    = 32 << 10
 )
 
 // Publication describes visibility independently of synchronization. An uncertain

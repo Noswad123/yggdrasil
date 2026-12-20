@@ -15,7 +15,6 @@ import (
 type Engine struct {
 	StateRoot string
 	DataRoot  string
-	hosts     *hostCatalog
 }
 
 type pageCursor struct {
@@ -36,6 +35,7 @@ func capabilities() Capabilities {
 			"correlation_bytes": 128, "opaque_reference_bytes": 256, "active_records": MaxActiveRecords, "active_metadata_bytes": MaxActiveMetadata,
 			"receipt_records": MaxReceiptRecords, "receipt_bytes": MaxReceiptBytes, "lifecycle_metadata_bytes": MaxLifecycleMetadata,
 			"registry_bytes": MaxRegistryBytes, "registry_entries": MaxRegistryEntries, "preferences_bytes": maxPlacementPreferencesBytes,
+			"ui_preferences_bytes": MaxUIPreferencesBytes,
 			"reconciliation_bytes": maxReconciliationBytes, "host_result_bytes": maxHostResultBytes, "host_recovery_bytes": maxHostRecoveryBytes},
 		Checkpoint: "reviewed_public_workflow",
 	}
@@ -85,9 +85,6 @@ func (e Engine) Handle(ctx context.Context, req Request) (reply Response) {
 		}
 		r := success(req)
 		c := capabilities()
-		if err := e.publicHostCapabilities(ctx, &c); err != nil {
-			return createStateError(req, err)
-		}
 		r.Capabilities = &c
 		return r
 	case "list":
@@ -138,6 +135,9 @@ func (e Engine) Handle(ctx context.Context, req Request) (reply Response) {
 	}
 	if req.Action == "operation.inspect" {
 		record, err := InspectOperation(ctx, e, req.SourceDir, inspect.OperationID)
+		if err == nil && (record.HostedOpen != nil || combinedCreate(record) || record.Intent.Action == registerExistingAction) {
+			record, err = e.readHistoricalOperation(ctx, req.SourceDir, inspect.OperationID)
+		}
 		if err != nil {
 			code := "state_blocked"
 			message := "Cannot obtain a safe historical receipt observation"
@@ -327,6 +327,9 @@ func selectCheckout(s Snapshot, id, path, branch string) (Checkout, string) {
 }
 
 func (e Engine) createPreview(ctx context.Context, req Request, s Snapshot, params CreateParams) Response {
+	if params.Presentation != nil {
+		return failure(req, "action_unavailable", "Host execution is retired; retained operations are inspect-only")
+	}
 	if params.BranchMode != "new" && params.BranchMode != "existing" {
 		return failure(req, "invalid_request", "Create requires new or existing branch mode")
 	}

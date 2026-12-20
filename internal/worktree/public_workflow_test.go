@@ -4,12 +4,10 @@ package worktree
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -312,89 +310,6 @@ func TestPublicUnsupportedPresentationAndModesHaveNoEffects(t *testing.T) {
 	checkpointUnchanged(t, storage, beforeStorage)
 }
 
-func TestPublicInjectedHostOpenAfterStandaloneCreate(t *testing.T) {
-	root, e, storage := checkpointFixture(t)
-	created := publicCreated(t, e, root, filepath.Join(storage, "checkout"))
-	destination := hostDestination{AdapterID: "synthetic", EndpointID: "explicit", HostInstance: "instance-v1"}
-	adapter := &hostedExecAdapter{}
-	calls, presentations := 0, 0
-	noLeases := func() {
-		t.Helper()
-		calls++
-		createAbsent(t, filepath.Join(root, ".git", "yggdrasil-worktree.lock"), filepath.Join(root, ".git", managedHookLockName))
-	}
-	adapter.caps = func(_ context.Context, d hostDestination) (hostCapabilities, error) {
-		noLeases()
-		return hostCapabilities{Version: 1, Destination: d, Platforms: []string{runtime.GOOS}, Modes: []string{"create"}, References: hostReferenceProfile{Workspace: true, RuntimeGeneration: true}}, nil
-	}
-	adapter.binding = func(_ context.Context, r hostBindingRequest) (hostBindingObservation, error) {
-		noLeases()
-		return hostBindingObservation{Version: 1, Call: r.Call, State: "absent", TopologyRevision: "topology-v1"}, nil
-	}
-	adapter.present = func(ctx context.Context, r hostPresentRequest) (hostPresentationReply, error) {
-		noLeases()
-		presentations++
-		pending, err := InspectOperation(ctx, e, root, r.Call.OperationID)
-		if err != nil || pending.PendingPhase != "presentation" || pending.Phases.Presentation.State != "unknown" || pending.Phases.Git.State != "not_attempted" {
-			t.Fatal("host effect preceded durable pending", err)
-		}
-		return hostedExecSuccess(r), nil
-	}
-	adapter.presentation = func(context.Context, hostPresentationRequest) (hostPresentationObservation, error) {
-		t.Fatal("hosted open must not poll or reconcile")
-		return hostPresentationObservation{}, ErrStateBlocked
-	}
-	adapter.removal = func(context.Context, hostRemovalRequest) (hostRemovalObservation, error) {
-		t.Fatal("hosted open must not request removal authority")
-		return hostRemovalObservation{}, ErrStateBlocked
-	}
-	catalog, err := newHostCatalog([]hostEndpoint{{Destination: destination, Adapter: adapter}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.hosts = catalog
-	capabilities := e.Handle(fixtureContext(t), checkpointRequest(t, root, "capabilities", struct{}{}))
-	if capabilities.Error != nil || !reflect.DeepEqual(capabilities.Capabilities.PresentationAdapters, []string{"synthetic"}) {
-		t.Fatal("injected actual adapter was not advertised", capabilities.Error)
-	}
-	req := checkpointRequest(t, root, "open", OpenParams{CheckoutID: created.Receipt.CheckoutID, Presentation: &PresentationParams{AdapterID: destination.AdapterID, EndpointID: destination.EndpointID, HostInstance: destination.HostInstance, Mode: "create"}})
-	req.OperationID = publicRemoveID
-	beforeRepo, beforeStorage := fixtureFiles(t, root), fixtureFiles(t, storage)
-	preview := e.Handle(fixtureContext(t), req)
-	checkpointUnchanged(t, root, beforeRepo)
-	checkpointUnchanged(t, storage, beforeStorage)
-	apply := publicSavedApply(t, preview)
-	result := e.Handle(fixtureContext(t), apply)
-	if result.Error != nil || result.Receipt == nil || result.Phases.Presentation.State != "succeeded" || result.Phases.Git.State != "not_attempted" || presentations != 1 {
-		t.Fatalf("public injected host open did not succeed: %+v", result)
-	}
-	stored, err := decodeHostedOpenParams(result.Receipt.Intent)
-	var original OpenParams
-	if err != nil || strictJSON(req.Params, &original) != nil || stored.Public == nil || stored.Public.Action != "open" || !reflect.DeepEqual(stored.Public.Params, original) {
-		t.Fatal("public action and original choices were not durably retained", err)
-	}
-	beforeCalls := calls
-	for _, alternate := range []OpenParams{
-		{Path: created.Receipt.Plan.Path, Presentation: original.Presentation},
-		{Branch: created.Receipt.Plan.Branch, Presentation: original.Presentation},
-	} {
-		bad := apply
-		bad.Params, _ = json.Marshal(alternate)
-		if replay := e.Handle(fixtureContext(t), bad); replay.Error == nil || replay.Historical || calls != beforeCalls || presentations != 1 {
-			t.Fatal("changed original selector replayed or called an adapter")
-		}
-	}
-	e.hosts = nil
-	replay := e.Handle(fixtureContext(t), apply)
-	if !replay.Historical || replay.Error != nil || calls != beforeCalls || presentations != 1 {
-		t.Fatal("host replay required adapters or repeated presentation", replay.Error)
-	}
-	parent, err := InspectOperation(fixtureContext(t), e, root, created.Receipt.OperationID)
-	if err != nil || !reflect.DeepEqual(parent, *created.Receipt) {
-		t.Fatal("host open rewrote original Git/attachment phases", err)
-	}
-}
-
 func TestPublicPreviewRejectsNoncanonicalSourceWithoutEffects(t *testing.T) {
 	root, e, storage := checkpointFixture(t)
 	alias := filepath.Join(storage, "source-alias")
@@ -444,119 +359,5 @@ func TestPublicObserveSavedResponseRequiresCompleteNestedPlan(t *testing.T) {
 				t.Fatal("incomplete saved plan accepted")
 			}
 		})
-	}
-}
-
-func TestPublicHostedRetryCannotReplayAsNormalOpen(t *testing.T) {
-	f := hostedExecNew(t, false)
-	f.e.hosts = f.catalog
-	p := OpenParams{CheckoutID: f.parent.CheckoutID, Presentation: &PresentationParams{AdapterID: f.dest.AdapterID, EndpointID: f.dest.EndpointID, HostInstance: f.dest.HostInstance, Mode: "create"}}
-	open := checkpointRequest(t, f.root, "open", p)
-	open.OperationID = hostedExecID
-	f.a.present = func(ctx context.Context, req hostPresentRequest) (hostPresentationReply, error) {
-		f.unlocked(t, ctx, "public-failed-present")
-		return hostPresentationReply{Version: 1, Call: req.Call, Outcome: "failed", Settled: true, Effect: "none"}, nil
-	}
-	failed := f.e.Handle(fixtureContext(t), publicSavedApply(t, f.e.Handle(fixtureContext(t), open)))
-	if failed.Receipt == nil || !hostedSettledFailure(*failed.Receipt) {
-		t.Fatal("public host fixture did not retain settled failure", failed.Error)
-	}
-	retry := checkpointRequest(t, f.root, "operation.retry", RetryParams{Stage: "host"})
-	retry.OperationID, retry.AttemptID = hostedExecID, hostedExecNextID
-	f.a.present = func(ctx context.Context, req hostPresentRequest) (hostPresentationReply, error) {
-		f.unlocked(t, ctx, "public-retry-present")
-		return hostedExecSuccess(req), nil
-	}
-	apply := publicSavedApply(t, f.e.Handle(fixtureContext(t), retry))
-	result := f.e.Handle(fixtureContext(t), apply)
-	if result.Error != nil || result.Receipt == nil || result.Receipt.OperationID != hostedExecNextID {
-		t.Fatal("public host retry failed", result.Error)
-	}
-	before := len(f.trace)
-	if replay := f.e.Handle(fixtureContext(t), apply); replay.Error != nil || !replay.Historical || len(f.trace) != before {
-		t.Fatal("host retry did not replay before adapter calls", replay.Error)
-	}
-	masquerade := open
-	masquerade.OperationID, masquerade.Apply = hostedExecNextID, true
-	if replay := f.e.Handle(fixtureContext(t), masquerade); replay.Error == nil || replay.Historical || len(f.trace) != before {
-		t.Fatal("host retry replayed as a normal open or called adapters")
-	}
-	masquerade = retry
-	masquerade.OperationID, masquerade.AttemptID, masquerade.Apply = f.parent.OperationID, hostedExecID, true
-	if replay := f.e.Handle(fixtureContext(t), masquerade); replay.Error == nil || replay.Historical || len(f.trace) != before {
-		t.Fatal("normal open replayed as a host retry or called adapters")
-	}
-}
-
-func TestPublicHostedReuseRequiresExplicitInheritedReadiness(t *testing.T) {
-	root, e, l, parent := retryParentFixture(t)
-	attached, err := l.applyAttachmentRetry(fixtureContext(t), retryExecutionReview(t, l, parent, retryExecutionAttemptA))
-	if err != nil || attached.Receipt == nil || attached.Receipt.Phases.Attachment.State != "succeeded" {
-		t.Fatal("attachment retry fixture failed", err)
-	}
-	if err := l.owner.Close(); err != nil {
-		t.Fatal(err)
-	}
-	dest := hostDestination{AdapterID: "synthetic", EndpointID: "explicit", HostInstance: "instance-v1"}
-	adapter := &hostedExecAdapter{}
-	calls := 0
-	var binding *hostBinding
-	adapter.caps = func(_ context.Context, d hostDestination) (hostCapabilities, error) {
-		calls++
-		return hostCapabilities{Version: 1, Destination: d, Platforms: []string{runtime.GOOS}, Modes: []string{"create", "reuse"}, References: hostReferenceProfile{Workspace: true, RuntimeGeneration: true}}, nil
-	}
-	adapter.binding = func(_ context.Context, req hostBindingRequest) (hostBindingObservation, error) {
-		calls++
-		if binding == nil {
-			return hostBindingObservation{Version: 1, Call: req.Call, State: "absent", TopologyRevision: "before-create"}, nil
-		}
-		copy := *binding
-		return hostBindingObservation{Version: 1, Call: req.Call, State: "fresh", TopologyRevision: "after-create", Binding: &copy}, nil
-	}
-	adapter.present = func(_ context.Context, req hostPresentRequest) (hostPresentationReply, error) {
-		calls++
-		reply := hostedExecSuccess(req)
-		if req.Mode == "reuse" {
-			reply.Effect = "reused"
-		}
-		binding = reply.Binding
-		return reply, nil
-	}
-	e.hosts, err = newHostCatalog([]hostEndpoint{{Destination: dest, Adapter: adapter}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := OpenParams{CheckoutID: parent.CheckoutID, Presentation: &PresentationParams{AdapterID: dest.AdapterID, EndpointID: dest.EndpointID, HostInstance: dest.HostInstance, Mode: "create", ReadyRetryOperationID: retryExecutionAttemptA}}
-	open := checkpointRequest(t, root, "open", p)
-	open.OperationID = hostedExecID
-	created := e.Handle(fixtureContext(t), publicSavedApply(t, e.Handle(fixtureContext(t), open)))
-	if created.Error != nil || created.Receipt == nil {
-		t.Fatal("explicit retry-ready public open failed", created.Error)
-	}
-	p.Presentation.Mode, p.Presentation.ReuseSourceOperationID, p.Presentation.ReadyRetryOperationID = "reuse", hostedExecID, ""
-	reuse := checkpointRequest(t, root, "open", p)
-	reuse.OperationID = hostedExecNextID
-	beforeCalls := calls
-	beforeRepo, beforeState := fixtureFiles(t, root), fixtureFiles(t, e.StateRoot)
-	refused := e.Handle(fixtureContext(t), reuse)
-	if refused.Error == nil || refused.Plan != nil || refused.Receipt != nil || calls != beforeCalls {
-		t.Fatal("omitted inherited readiness emitted a preview or called an adapter", refused.Error)
-	}
-	checkpointUnchanged(t, root, beforeRepo)
-	checkpointUnchanged(t, e.StateRoot, beforeState)
-	p.Presentation.ReadyRetryOperationID = retryExecutionAttemptA
-	reuse.Params, _ = json.Marshal(p)
-	apply := publicSavedApply(t, e.Handle(fixtureContext(t), reuse))
-	result := e.Handle(fixtureContext(t), apply)
-	if result.Error != nil || result.Receipt == nil || result.Receipt.HostedOpen.Result.Effect != "reused" {
-		t.Fatal("explicit inherited readiness did not roundtrip", result.Error)
-	}
-	beforeCalls = calls
-	if replay := e.Handle(fixtureContext(t), apply); replay.Error != nil || !replay.Historical || calls != beforeCalls {
-		t.Fatal("explicit readiness reuse replay called an adapter", replay.Error)
-	}
-	retained, err := InspectOperation(fixtureContext(t), e, root, retryExecutionAttemptA)
-	if err != nil || !reflect.DeepEqual(retained, *attached.Receipt) {
-		t.Fatal("public readiness changed original retry consent or receipt", err)
 	}
 }
