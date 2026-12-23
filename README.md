@@ -18,6 +18,41 @@ remains available for existing worktrees and retries. The optional reviewed life
 workflow below wraps selected Git effects; no background history watcher is enabled. Routine edit history
 requires manual snapshots (imports and restores also create checkpoints).
 
+`ygg handoff start --profile FILE --machine SSH_ALIAS --branch NAME` provides a
+[handoff preview](docs/architecture/handoff-start-preview.md) on Mac arm64; see
+[profile files and exact machine selection](docs/guides/handoff-profiles.md). Separate
+`--execute-local` requires a complete saved preview, exact confirmation and quiescence
+to create the reviewed worktree and retain a verified private payload. No SSH transfer,
+source apply or installation; native Mac Start runtime qualification remains open.
+The separate [Git-free helper](docs/architecture/handoff-receive.md) verifies streams
+or receives a new workspace under explicit Linux-candidate consent. It is not installed
+or natively target-qualified here. An [internal SSH adapter](docs/architecture/handoff-sshpeer.md)
+has a Linux launcher and a Darwin arm64 candidate, not native Mac/SSH qualification;
+typed local helper transport stays Linux-only, and public coordinator execution
+remains blocked. A separate [send command](docs/guides/handoff-send.md) provides offline
+intent preview and explicitly approved SSH metadata review; its execution attempt
+stays qualification-blocked. The optional interactive composition is described below.
+Separate [Collect local-file recovery/review](docs/guides/handoff-collect.md) is a
+fixture candidate, separate from SSH Collect and Apply. **Collect privacy implementation
+updated; native validation pending.** Its source-reviewed filesec proof addresses the
+no-ACL ambiguity in code, not native recovery usability qualification.
+An independent [read-only Linux Collect producer/helper](docs/guides/remote-collect-helper.md)
+now exists for developers; its capture envelope is not an old Collect stream-file input.
+Separate [SSH Collect](docs/guides/ssh-collect.md) now provides offline preview,
+explicit helper review and confirmed capture/recovery with a producer-completion
+publication barrier. It is a native-validation-pending candidate, not source apply,
+installation or a qualified public Start → Send → Collect workflow; Send stays blocked.
+
+**Handoff code paths implemented; native/operational release blocked.** Separate
+[Apply review and confirmed attempt](docs/guides/handoff-apply.md),
+[one-command interactive Start/remote Collect](docs/guides/handoff-interactive.md), and
+[explicit main/helper builds](docs/operations/handoff-build.md) are now wired.
+Public Send and source Apply execution remain qualification-blocked; Apply review
+may read evidence/source, but public mutation reports source `not_attempted`.
+See the [finite acceptance checklist](docs/plans/handoff-completion.md): native,
+installed, real end-to-end and user acceptance are not established. This is not a
+feature-complete or gate-enabled claim.
+
 A separate **reviewed lifecycle workflow** provides `ygg capabilities --json`,
 `worktree list`, directory-only `worktree open`, historical inspection, and strict
 saved-plan CLI/JSON native create/remove, attachment retry and observation-only
@@ -47,7 +82,8 @@ clears only that host component; all native guards still apply. Previews reserve
 See the [lifecycle contract and examples](docs/architecture/worktree-checkpoint.md)
 and [documentation index](docs/index.md). Existing private-file commands retain
 their apply-by-default behavior. ARC-0047 is not declared complete; native macOS,
-minimum Go 1.23 and installed acceptance are not qualified.
+the historical Go 1.23 target and installed acceptance are not qualified. This
+repository now requires Go 1.26+ to build; native capture qualification is separate.
 
 An initial **standalone terminal UI** is available with
 `ygg -C /path/to/source worktree ui` (optional global `--data-root` and
@@ -110,7 +146,7 @@ runtime selection remain application-owned. Yggdrasil does not start services.
 ## Requirements and installation
 
 - macOS or Linux; Windows is not supported.
-- Go 1.23+.
+- Go 1.26+ to build from source; a prebuilt binary does not require Go installed.
 - Git 2.31+ on `PATH` (discovery uses `--path-format=absolute`).
 - Make for the build/install targets below.
 
