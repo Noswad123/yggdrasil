@@ -6,23 +6,51 @@
 [pure manifest foundation](handoff-manifests.md). It reads **only explicitly selected
 files** under an inspected root. It never enumerates unselected directories, reads
 ignore/configuration files, invokes Git/SSH, imports/executes the selected source,
-stores payloads or writes source. Normal reads may update filesystem access times.
+owns retained payloads or writes source. `Capture` returns metadata only; the new
+explicit `StreamFile` API can write approved bytes to a caller-owned unpublished
+sink. Normal reads may update filesystem access times.
 
-**Linux is the only publicly qualified capture backend.** It uses descriptor-relative
-`openat`, `O_PATH` and trusted kernel `/proc/self/fd`. A Darwin candidate now uses
-`golang.org/x/sys/unix`, but public InspectRoot/Capture still return unsupported
-there: its private qualification constant is false. There is no runtime switch or
-environment flag that enables public Mac capture. Other platforms remain unsupported.
-Cross-compiling candidate tests is not native qualification.
+**Linux and Darwin arm64 have available internal capture APIs.** Linux uses
+descriptor-relative `openat`, `O_PATH` and trusted kernel `/proc/self/fd`; Darwin
+uses `golang.org/x/sys/unix` as described below. Following the reviewed native ARM
+fixture pass and explicit owner selection, public InspectRoot/Capture now admit
+Darwin arm64. Darwin Intel remains unsupported: its evidence is compile-only.
+There is no runtime profile/environment override of the architecture gate.
+
+The native evidence is scoped to the exact engine on an ARM/macOS26.7.2/APFS
+environment, not every Mac/filesystem, native race checking or a real repository.
+New public-wrapper assertions compile for both architectures but have not yet run
+natively. `Capture` keeps its existing read algorithm and standard limits; the new
+writer path is separately synthetic-tested, not covered by the old native receipt.
+Availability never substitutes for fresh exact local source approval.
+
+The new `ObserveAffected` API is **not covered by that historical native Capture
+receipt**. It supplies affected-path present/absent/unknown evidence to the separate
+[local-file Collect candidate](handoff-collect.md). Positive absence requires anchored
+ENOENT under validated owned parents, two-pass/full-proof stability and resampling;
+unsafe, denied or drifting paths are Unknown, not absence. Native ObserveAffected
+qualification is outstanding. Collect also has a separate native ACL availability
+blocker; neither API availability nor the old Capture suite establishes usable native recovery.
 
 The user-approved build minimum is now **Go 1.26**, with pinned `golang.org/x/sys
 v0.51.0`; `x/text v0.28.0` is unchanged. Development used the existing newer compiler,
 not a newly installed toolchain or an exact-Go-1.26 runtime qualification. Preserve
 the [dependency notices](../../THIRD_PARTY_NOTICES.md) when distributing artifacts.
 
-The intended Mac-owned Git workflow is still undelivered. This internal adapter
-does not provide a CLI, profile loader, clean-Git-baseline proof, remote helper,
-export/collection transport, payload snapshot, apply engine or installed workflow.
+The complete Mac-owned Git/SSH workflow is still undelivered. The separate
+[Start adapter](handoff-start-preview.md) now provides profile/preview and reviewed
+local creation/payload staging. Capture itself supplies no Git-baseline proof,
+remote helper, transport, apply engine or installed workflow.
+
+An independent [read-only Linux Collect producer/helper](handoff-remote-collect.md)
+now composes published-workspace proof with the new `HeldRoot` API. On Linux
+amd64/arm64, `OpenHeldRoot` duplicates a borrowed source FD with CLOEXEC; relative
+data access stays anchored there and source-path walks validate only. Its methods
+serialize observation/streaming/Close, expose no FD or qualification grant, and
+retain fresh exact approval requirements. Existing pathname Capture/Observe APIs
+are preserved; **this new held API is unsupported on Darwin**. The producer contract
+owns mount fences, immutable controls, final all-path reobservation and closure before
+terminal output. Neither it nor old Capture evidence qualifies native Mac privacy/recovery.
 
 ## Explicit selection and local authority
 
@@ -77,13 +105,13 @@ the adapter does not preserve arbitrary mode/ACL/xattr semantics. Cross-device
 selected subtrees are unsupported. Ordinary local filesystems/trusted kernel mounts
 and cooperating writers are scope conditions—not a privileged mount/FUSE sandbox.
 
-### Darwin candidate: different mechanism, unchanged cooperative scope
+### Darwin backend: different mechanism, unchanged cooperative scope
 
 Shared POSIX code owns selection-independent traversal, metadata comparison, bounds,
 two full reads, sampled chain checks, failure cleanup and result validation. Linux
 keeps its O_PATH/procfs leaf mechanism; it is not replaced with a mutable-name open.
 
-The Darwin candidate opens directory components with directory/no-follow/close-on-exec
+The Darwin backend opens directory components with directory/no-follow/close-on-exec
 flags and requires readable/searchable selected directories. For the final leaf:
 
 1. `Fstatat` with `AT_SYMLINK_NOFOLLOW` observes metadata through the anchored parent.
@@ -98,7 +126,7 @@ flags and requires readable/searchable selected directories. For the final leaf:
 This is **not Linux O_PATH-equivalent handler exclusion**. A noncooperating concurrent
 special-file substitution may invoke an open handler before post-open refusal;
 `O_NONBLOCK` neither eliminates side effects nor guarantees interruptibility. No
-event-only flag is treated as O_PATH. The candidate is scoped to the existing
+event-only flag is treated as O_PATH. The backend is scoped to the existing
 owned, quiescent, ordinary-filesystem contract, not hostile mutable directories.
 Native review must acknowledge this difference, not generalize the Linux guarantee.
 
@@ -131,6 +159,18 @@ after return. No concurrent-writer exclusion or atomic multi-file snapshot is pr
 Cooperating writers must be quiescent; transient replace-and-restore between samples
 and privileged identity/mount manipulation are outside the guarantee.
 
+## Explicit single-file streaming
+
+`StreamFile(ctx, selection, approval, expected, sink)` reuses the same approved
+selection, anchored source traversal, safe leaf open and bounded metadata/hash reader.
+The expected entry must be a valid member of the approved path set. Returned success
+requires exact observed path/size/hash/mode equality. Short/error writes, source
+drift, cancellation or close errors refuse; **partial bytes can already be in the
+sink**. The trusted caller must supply private unpublished staging and must verify
+all retained members before publication. The metadata-only `Capture` caller passes
+no writer and still retains no source bytes. This API is not an approval grant,
+atomic multi-file export or arbitrary writer sandbox.
+
 ## Validation and limits
 
 Owned synthetic filesystem fixtures cover unrelated TS/Python layouts, exact local
@@ -146,12 +186,13 @@ skips rather than claiming ownership qualification. Tests do not install a servi
 touch real private profiles, capture actual repositories or execute the fixture source.
 Exact checks/results/cleanup belong to canonical ticket/session evidence. The
 [native Mac qualification checkpoint](../plans/handoff-native-qualification.md)
-defines the remaining operator-only gate. Candidate fixtures require a test-only
+records the reviewed scoped ARM fixture pass and owner-selected API enablement.
+Candidate fixtures require a test-only
 opt-in; the opt-in never enables public capture.
 
-Before an actual Mac-to-SSH workflow: natively qualify the macOS candidate, select and
-review real source policy, integrate clean-baseline/lifecycle checks, bind retained
-payload bytes, and deliver transport/recovery/apply with final human acceptance.
+Before an actual Mac-to-SSH workflow: qualify local Start/retained-byte integration
+on Mac, select/review real source policy and qualify transport/local recovery, then deliver apply with
+final human acceptance.
 This adapter's passing Linux fixtures do not satisfy those gates.
 
 [Architecture index](index.md) · [Remote handoff plan](../plans/remote-handoff.md)

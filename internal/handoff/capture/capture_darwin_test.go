@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,8 @@ func darwinApproved(root RootRef, paths, excluded []string) (Selection, Approval
 	}
 }
 
-// This wrapper is test-only; the public platform gate remains closed.
+// Test-only instrumentation of the same engine used by the qualified public API.
+// The callback/reduced limits never come from a production request or profile.
 func darwinCandidate(ctx context.Context, selected Selection, approval Approval, settings captureSettings) (Result, error) {
 	if ctx == nil {
 		return Result{}, ErrSelection
@@ -105,11 +107,20 @@ func darwinLstat(t *testing.T, path string) nativeState {
 	return darwinState(state)
 }
 
-func TestDarwinPublicGateRemainsClosed(t *testing.T) {
-	if platformQualified {
-		t.Fatal("Darwin must remain unqualified pending reviewed native evidence")
+func TestDarwinPublicArchitectureGate(t *testing.T) {
+	if platformQualified != (runtime.GOARCH == "arm64") {
+		t.Fatal("only natively reviewed Darwin arm64 may enter the public API")
 	}
-	// Synthetic metadata only: neither operation may access a source tree.
+	if platformQualified {
+		// Pure rejection paths: no fixture/private root is touched without opt-in.
+		if root, err := InspectRoot("relative-source"); root != (RootRef{}) || !errors.Is(err, ErrSelection) {
+			t.Fatalf("root validation: %+v %v", root, err)
+		}
+		result, err := Capture(nil, Selection{}, Approval{})
+		darwinNoPartial(t, result, err, ErrSelection)
+		return
+	}
+	// Unqualified architectures must refuse even otherwise valid synthetic input.
 	root := RootRef{Path: "/explicit/physical/source", Identity: "1:2"}
 	if got, err := InspectRoot(root.Path); got != (RootRef{}) || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("InspectRoot=%+v, %v; want zero root and ErrUnsupported", got, err)
@@ -134,6 +145,18 @@ func TestDarwinCandidateReadOnlySourceAndBinding(t *testing.T) {
 	savedSelection, savedApproval := darwinApproved(selected.Root, append([]string{}, paths...), []string{})
 	result, err := darwinCandidate(context.Background(), selected, approval, darwinLimits())
 	darwinMust(t, err)
+	if platformQualified {
+		publicRoot, err := InspectRoot(selected.Root.Path)
+		darwinMust(t, err)
+		if publicRoot != selected.Root {
+			t.Fatal("public/private inspected root differ")
+		}
+		publicResult, err := Capture(context.Background(), selected, approval)
+		darwinMust(t, err)
+		if !reflect.DeepEqual(publicResult, result) {
+			t.Fatal("public capture differs from the reviewed private engine")
+		}
+	}
 	if result.Root != selected.Root || result.PolicyDigest != approval.PolicyDigest || result.Files == nil || len(result.Files) != len(paths) {
 		t.Fatalf("result binding/inventory=%+v", result)
 	}
@@ -193,6 +216,37 @@ func TestDarwinCandidateEmptyAndSelectedOnly(t *testing.T) {
 			darwinMust(t, handoff.VerifyContent(result.Files[0], []byte("first\n")))
 		}
 	}
+}
+
+func TestDarwinPublicApprovalBeforeIO(t *testing.T) {
+	if !platformQualified {
+		t.Skip("public API remains unsupported on this unqualified Darwin architecture")
+	}
+	selected, approved := darwinFixture(t, []string{})
+	darwinMust(t, os.Remove(selected.Root.Path))
+	for _, kind := range []string{"revoked", "root-binding", "nil-approval-paths", "exclusions"} {
+		t.Run(kind, func(t *testing.T) {
+			approval := approved
+			switch kind {
+			case "revoked":
+				approval.Approved = false
+			case "root-binding":
+				approval.Root.Identity += "0"
+			case "nil-approval-paths":
+				approval.Paths = nil
+			case "exclusions":
+				approval.Excluded = []string{"private"}
+			}
+			result, err := Capture(context.Background(), selected, approval)
+			darwinNoPartial(t, result, err, handoff.ErrPolicyRefused)
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	result, err := Capture(ctx, selected, approved)
+	darwinNoPartial(t, result, err, context.Canceled)
+	result, err = Capture(context.Background(), selected, approved)
+	darwinNoPartial(t, result, err, ErrUnsafe)
 }
 
 func TestDarwinCandidateApprovalAndExclusionsBeforeIO(t *testing.T) {

@@ -1,8 +1,10 @@
-// Package capture observes explicitly approved local source metadata and hashes.
-// It never walks unselected directories, retains source payloads, invokes Git/SSH,
+// Package capture observes explicitly approved local source metadata and hashes,
+// and can stream an approved file to an unpublished caller-owned sink.
+// It never walks unselected directories, owns retained payloads, invokes Git/SSH,
 // discovers policy, executes application code or writes source. Linux is qualified
-// within its documented scope; Darwin's candidate remains publicly disabled until
-// native fixture review. Other platforms fail closed, without pathname fallbacks.
+// within its documented scope; Darwin arm64 is enabled following scoped native
+// fixture review and owner selection. Darwin Intel/other platforms fail closed,
+// without pathname fallbacks. Availability is not source approval or CLI wiring.
 package capture
 
 import (

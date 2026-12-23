@@ -1,13 +1,28 @@
 # Native Mac capture qualification checkpoint
 
-## Current gate
+For the new explicit-root Linux **destination** harness, use the separate
+[destination checkpoint](destination-native-qualification.md). This page preserves
+the Mac capture checkpoint and does not request a repeat of its completed loop.
 
-The [capture contract](../architecture/handoff-capture.md) includes a Darwin candidate
-implemented with pinned `golang.org/x/sys v0.51.0`. It is **not publicly enabled**:
-`platformQualified` is false on Darwin, and public inspection/capture return
-unsupported. Native fixtures can call the private engine only from tests.
+## Current architecture admission
 
-Apple Silicon and Intel test binaries compile on Linux. Neither has run on a Mac.
+The [capture contract](../architecture/handoff-capture.md) includes the Darwin
+backend implemented with pinned `golang.org/x/sys v0.51.0`. After native ARM evidence
+review, the owner selected the small API-enable change: `platformQualified` now
+admits **Darwin arm64 only**. Public inspection/capture retain all original input,
+approval, identity, permission, byte and stability checks. No actual repository,
+profile, transport, app install or automatic source operation is selected by this.
+
+Apple Silicon and Intel test binaries compile on Linux. An operator-supplied ARM
+report has now passed the exact candidate fixture suite on macOS 26.7.2 / Darwin
+25.6.0, physical-backed APFS, with all 16 expected top-level tests, no skips/failures/
+missing results and verified child/run cleanup. Its source/suite identity was reviewed
+against the retained bundle and current source inputs. This qualifies that bounded
+fixture checkpoint, not Intel, every Mac/filesystem or public production access.
+Intel remains compile-only and public Intel calls still return unsupported. There
+is no need to repeat the passed ARM disk check. The enablement changed admission
+and tests/comments, not the qualified engine. New public API equivalence/guard tests
+are cross-compiled, not claimed as newly executed native assertions.
 No source edit, fixture opt-in, build success, Linux test result or agent review
 automatically supplies native evidence, user acceptance or a production grant.
 
@@ -37,6 +52,13 @@ copy. Framework-managed fixture cleanup does not replace compiler-output cleanup
 
 ## Candidate test invocation contract
 
+Archived qualification bundles and receipts describe the earlier **closed-gate**
+source and remain immutable. Their successful run did not enable source by itself;
+the later explicit source change did. Do not rebuild those bundles from enabled
+source and label them as the old evidence. The historical packager deliberately
+requires closed-gate input. Current public API tests belong to normal bounded
+development/integration, not another prerequisite disk-diagnostic loop.
+
 ### Self-contained fixture bundle
 
 A [qualification launcher](../../tools/capture-qualify/README.md) is now prepared
@@ -47,7 +69,13 @@ permission; no real repository, app installation or production gate is involved.
 
 The launcher checks actual native platform, member/source/suite identity and physical
 APFS/HFS cache backing, isolates the run, bounds output/children and checks exact
-cleanup. OS metadata proof is fail-closed and still awaiting actual Mac execution.
+cleanup. The corrected OS metadata proof and candidate fixtures passed the reviewed
+ARM report described above; other environments and public enablement are separate.
+Native operator feedback exposed canonical `WholeDisk` plus Apple Fabric's `Unknown`
+classification. The corrected proof requires independent OS physical-whole-disk
+membership for this known ambiguity, never a hardware-name exemption; unrelated
+inventory details are not retained. A superseding bundle must be reverified and
+run through preflight; feedback about the older rejected bundle is not a fixture pass.
 Its own compiled macOS minimum can be newer than the project's Go minimum; inspect
 bundle metadata and do not upgrade/install or bypass OS security automatically.
 Return its JSON report; skips, missing results, truncation and cleanup failures need
@@ -74,9 +102,9 @@ env YGG_CAPTURE_NATIVE_TEST=1 GOTOOLCHAIN=local GOENV=off GOWORK=off \
   go test -json -count=1 -timeout=120s -parallel=2 ./internal/handoff/capture
 ```
 
-The test environment opt-in exercises private candidate functions with owned
-fixtures. It **does not** change the public qualification constant or enable a
-real repository operation. Without the opt-in, candidate fixture tests skip; that
+The test environment opt-in exercises private/current API fixtures with owned
+files. It **does not** change the public architecture constant or enable a real
+repository operation. Without the opt-in, filesystem fixture tests skip; that
 is not native candidate qualification. Native race checking is separate and must
 not trigger installation of a C compiler or developer tools.
 
@@ -100,9 +128,10 @@ tests cannot prove Linux O_PATH-style exclusion of special-file handlers during
 noncooperating concurrent replacement. The supported contract requires owned,
 quiescent, ordinary source trees and does not promise an adversarial sandbox.
 
-Only after native evidence and limits are reviewed may the owner authorize a small
-source change enabling public Darwin capture. Leave the gate false on failure,
-missing evidence or unresolved skips. Native capture still does not complete Start,
+The owner-selected ARM API source change followed the evidence review above.
+For any further architecture enablement, review native evidence/limits first and
+keep unqualified architectures unsupported on missing evidence or unresolved skips.
+Capture API availability still does not complete Start,
 SSH transfer, payload/recovery/apply integration or the overall outcome.
 
 [Plans index](index.md) · [Capture contract](../architecture/handoff-capture.md)

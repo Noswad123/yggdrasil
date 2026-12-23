@@ -4,14 +4,16 @@ package capture
 
 import (
 	"os"
+	"runtime"
 
 	"golang.org/x/sys/unix"
 )
 
-// Native owned-fixture qualification has not run. This is a candidate backend,
-// not a runtime opt-in: only private native tests can exercise it until reviewed
-// Mac evidence justifies a separately reviewed source change to this gate.
-const platformQualified = false
+// The owner selected public API enablement after the exact private engine passed
+// reviewed native arm64/APFS fixtures. Intel is still compile-only and fails
+// closed. This architecture gate is not a profile/approval or a claim that every
+// Mac/filesystem is qualified; Capture still requires fresh exact local approval.
+const platformQualified = runtime.GOARCH == "arm64"
 
 const directoryFlags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_NONBLOCK | unix.O_CLOEXEC
 

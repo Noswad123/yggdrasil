@@ -5,6 +5,11 @@ import (
 	"sort"
 )
 
+// Validate checks only the closed declared Collection shape. It establishes no
+// baseline binding, capture completeness, current source approval or write grant.
+// ValidateAgainst remains mandatory before any returned payload is accepted.
+func (c Collection) Validate() error { return c.validate() }
+
 func (c Collection) validate() error {
 	if !validIdentity(c.Contract, c.Version, c.OperationID, c.WorkspaceID, c.Incarnation, c.CaptureID) || !digestPattern.MatchString(c.BaselineDigest) || c.Changes == nil {
 		return ErrInvalidManifest

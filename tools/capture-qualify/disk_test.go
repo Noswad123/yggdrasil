@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"reflect"
 	"runtime"
 	"sort"
@@ -43,7 +44,7 @@ func diskTestPlist(body string) []byte {
 func diskTestWhole(id string) map[string]string {
 	return map[string]string{
 		"DeviceIdentifier":  diskTestString(id),
-		"Whole":             "<true/>",
+		"WholeDisk":         "<true/>",
 		"VirtualOrPhysical": diskTestString("Physical"),
 		"BusProtocol":       diskTestString("PCI-Express"),
 		"DiskImage":         "<false/>",
@@ -94,7 +95,7 @@ func diskTestQuery(t *testing.T, responses map[string][]byte, calls *[]string) d
 		}
 		key := strings.Join(args, " ")
 		*calls = append(*calls, key)
-		if len(*calls) > 18 {
+		if len(*calls) > 19 {
 			t.Fatal("query bound exceeded")
 		}
 		data, ok := responses[key]
@@ -126,6 +127,225 @@ func TestDiskPhysicalProof(t *testing.T) {
 	}
 }
 
+func diskTestNativeAppleFabric(fs string) map[string][]byte {
+	// Matches the reported native fields, not a machine-specific production rule:
+	// disk0, WholeDisk=true, Apple Fabric, VirtualOrPhysical=Unknown; the
+	// independent physical inventory includes disk0 and an unrelated disk4.
+	volume := map[string]string{"MountPoint": diskTestString("/cache"),
+		"DeviceIdentifier": diskTestString("disk0s2"), "ParentWholeDisk": diskTestString("disk0")}
+	whole := diskTestWhole("disk0")
+	whole["BusProtocol"] = diskTestString("Apple Fabric")
+	whole["VirtualOrPhysical"] = diskTestString("Unknown")
+	responses := map[string][]byte{
+		"info -plist disk0": diskTestPlist(diskTestDict(whole)),
+		"list -plist physical": diskTestPlist(diskTestDict(map[string]string{
+			"WholeDisks": "<array>" + diskTestString("disk0") + diskTestString("disk4") + "</array>"})),
+	}
+	if fs == "apfs" {
+		volume["DeviceIdentifier"] = diskTestString("disk3s1")
+		volume["APFSContainerReference"] = diskTestString("disk3")
+		responses["apfs list -plist disk3"] = diskTestPlist(diskTestDict(map[string]string{
+			"Containers": "<array>" + diskTestDict(map[string]string{"ContainerReference": diskTestString("disk3"),
+				"PhysicalStores": "<array>" + diskTestDict(map[string]string{"DeviceIdentifier": diskTestString("disk0s2")}) + "</array>"}) + "</array>"}))
+		responses["info -plist disk0s2"] = diskTestPlist(diskTestDict(map[string]string{
+			"DeviceIdentifier": diskTestString("disk0s2"), "ParentWholeDisk": diskTestString("disk0"),
+			"VirtualOrPhysical": diskTestString("Unknown")}))
+	}
+	responses["info -plist /cache"] = diskTestPlist(diskTestDict(volume))
+	return responses
+}
+
+func TestDiskNativeAppleFabricNeedsPhysicalInventory(t *testing.T) {
+	for _, fs := range []string{"apfs", "hfs"} {
+		t.Run(fs, func(t *testing.T) {
+			responses := diskTestNativeAppleFabric(fs)
+			var calls []string
+			got, err := verifyDiskMetadata(context.Background(), fs, "/cache", diskTestQuery(t, responses, &calls))
+			if err != nil || !reflect.DeepEqual(got, diskInfo{Filesystem: fs, Mount: "/cache", PhysicalDisks: []string{"disk0"}}) {
+				t.Fatalf("native schema refused: %+v %v", got, err)
+			}
+			count := 0
+			for _, call := range calls {
+				if call == "list -plist physical" {
+					count++
+				}
+				if strings.Contains(call, "disk4") {
+					t.Fatal("unrelated physical disk details queried")
+				}
+			}
+			if count != 1 {
+				t.Fatalf("physical inventory must be bounded/cached once: %v", calls)
+			}
+		})
+	}
+	// Legacy typed Whole remains understood but cannot contradict WholeDisk.
+	for _, variant := range []string{"legacy", "consistent", "contradictory", "missing", "string", "integer"} {
+		t.Run(variant, func(t *testing.T) {
+			responses := diskTestFixtures("hfs")
+			whole := diskTestWhole("disk1")
+			switch variant {
+			case "legacy":
+				delete(whole, "WholeDisk")
+				whole["Whole"] = "<true/>"
+			case "consistent":
+				whole["Whole"] = "<true/>"
+			case "contradictory":
+				whole["Whole"] = "<false/>"
+			case "missing":
+				delete(whole, "WholeDisk")
+			case "string":
+				whole["WholeDisk"] = diskTestString("true")
+			case "integer":
+				whole["WholeDisk"] = "<integer>1</integer>"
+			}
+			responses["info -plist disk1"] = diskTestPlist(diskTestDict(whole))
+			var calls []string
+			_, err := verifyDiskMetadata(context.Background(), "hfs", "/cache", diskTestQuery(t, responses, &calls))
+			if (err == nil) != (variant == "legacy" || variant == "consistent") {
+				t.Fatalf("whole flag %s: %v", variant, err)
+			}
+		})
+	}
+}
+
+func TestDiskUnknownClassificationRefusesUnprovenInventory(t *testing.T) {
+	for _, kind := range []string{"query-error", "empty", "wrong-type", "bad-member", "partition", "invalid-selector", "duplicate", "absent", "too-many", "malformed", "oversize", "virtual-even-listed", "wrong-class-type", "missing-class", "image-even-listed", "RAM-even-listed"} {
+		t.Run(kind, func(t *testing.T) {
+			responses := diskTestNativeAppleFabric("apfs")
+			array := "<array>" + diskTestString("disk0") + "</array>"
+			switch kind {
+			case "empty":
+				array = "<array/>"
+			case "wrong-type":
+				array = diskTestString("disk0")
+			case "bad-member":
+				array = "<array><true/></array>"
+			case "partition":
+				array = "<array>" + diskTestString("disk0s2") + "</array>"
+			case "invalid-selector":
+				array = "<array>" + diskTestString("disk0;bad") + "</array>"
+			case "duplicate":
+				array = "<array>" + diskTestString("disk0") + diskTestString("disk0") + "</array>"
+			case "absent":
+				array = "<array>" + diskTestString("disk4") + "</array>"
+			case "too-many":
+				array = "<array>"
+				for i := 0; i < 65; i++ {
+					array += diskTestString(fmt.Sprintf("disk%d", i))
+				}
+				array += "</array>"
+			}
+			responses["list -plist physical"] = diskTestPlist(diskTestDict(map[string]string{"WholeDisks": array}))
+			if kind == "query-error" {
+				delete(responses, "list -plist physical")
+			}
+			if kind == "malformed" {
+				responses["list -plist physical"] = []byte("<broken>")
+			}
+			if kind == "oversize" {
+				responses["list -plist physical"] = bytes.Repeat([]byte(" "), diskPlistLimit+1)
+			}
+			if strings.Contains(kind, "even-listed") || kind == "wrong-class-type" || kind == "missing-class" {
+				whole := diskTestWhole("disk0")
+				whole["BusProtocol"] = diskTestString("Apple Fabric")
+				whole["VirtualOrPhysical"] = diskTestString("Unknown")
+				switch kind {
+				case "virtual-even-listed":
+					whole["VirtualOrPhysical"] = diskTestString("Virtual")
+				case "wrong-class-type":
+					whole["VirtualOrPhysical"] = "<true/>"
+				case "missing-class":
+					delete(whole, "VirtualOrPhysical")
+				case "image-even-listed":
+					whole["DiskImage"] = "<true/>"
+				case "RAM-even-listed":
+					whole["BusProtocol"] = diskTestString("RAM Disk")
+				}
+				responses["info -plist disk0"] = diskTestPlist(diskTestDict(whole))
+			}
+			var calls []string
+			got, err := verifyDiskMetadata(context.Background(), "apfs", "/cache", diskTestQuery(t, responses, &calls))
+			if err == nil || !reflect.DeepEqual(got, diskInfo{}) {
+				t.Fatalf("unproven inventory %s accepted: %+v %v", kind, got, err)
+			}
+		})
+	}
+}
+
+func TestDiskPhysicalInventoryBoundAndReuse(t *testing.T) {
+	t.Run("multiple selected wholes share one inventory", func(t *testing.T) {
+		responses := diskTestFixtures("apfs")
+		for _, id := range []string{"disk1", "disk2"} {
+			whole := diskTestWhole(id)
+			whole["VirtualOrPhysical"] = diskTestString("Unknown")
+			responses["info -plist "+id] = diskTestPlist(diskTestDict(whole))
+		}
+		responses["list -plist physical"] = diskTestPlist(diskTestDict(map[string]string{"WholeDisks": "<array>" + diskTestString("disk1") + diskTestString("disk2") + diskTestString("disk4") + "</array>"}))
+		var calls []string
+		got, err := verifyDiskMetadata(context.Background(), "apfs", "/cache", diskTestQuery(t, responses, &calls))
+		if err != nil || !reflect.DeepEqual(got.PhysicalDisks, []string{"disk1", "disk2"}) {
+			t.Fatalf("selected wholes: %+v %v", got, err)
+		}
+		count := 0
+		for _, call := range calls {
+			if call == "list -plist physical" {
+				count++
+			}
+			if strings.Contains(call, "disk4") {
+				t.Fatal("unrelated disk details queried")
+			}
+		}
+		if count != 1 || len(calls) != 8 {
+			t.Fatalf("uncached/unbounded inventory: %v", calls)
+		}
+	})
+	t.Run("exact physical inventory bound", func(t *testing.T) {
+		responses := diskTestNativeAppleFabric("hfs")
+		array := "<array>"
+		for i := 0; i < diskPhysicalListLimit; i++ {
+			array += diskTestString(fmt.Sprintf("disk%d", i))
+		}
+		array += "</array>"
+		responses["list -plist physical"] = diskTestPlist(diskTestDict(map[string]string{"WholeDisks": array}))
+		var calls []string
+		if _, err := verifyDiskMetadata(context.Background(), "hfs", "/cache", diskTestQuery(t, responses, &calls)); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestDiskUnknownStoreRequiresInventoryForPhysicalParent(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		t.Run(fmt.Sprintf("later-store-%t", later), func(t *testing.T) {
+			responses := diskTestFixtures("apfs")
+			store, parent := "disk2s2", "disk2"
+			if later {
+				store, parent = "disk1s3", "disk1"
+			}
+			responses["info -plist "+store] = diskTestPlist(diskTestDict(map[string]string{
+				"DeviceIdentifier": diskTestString(store), "ParentWholeDisk": diskTestString(parent),
+				"VirtualOrPhysical": diskTestString("Unknown")}))
+			// Both whole-disk info records claim Physical, but the selected ambiguous
+			// store must still prove its own parent membership, including on reuse.
+			responses["list -plist physical"] = diskTestPlist(diskTestDict(map[string]string{"WholeDisks": "<array>" + diskTestString("disk4") + "</array>"}))
+			var calls []string
+			got, err := verifyDiskMetadata(context.Background(), "apfs", "/cache", diskTestQuery(t, responses, &calls))
+			if err == nil || !reflect.DeepEqual(got, diskInfo{}) {
+				t.Fatalf("ambiguous store parent not listed: %+v %v", got, err)
+			}
+			count := 0
+			for _, call := range calls {
+				if call == "list -plist physical" {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("missing physical-store classification query: %v", calls)
+			}
+		})
+	}
+}
+
 func TestDiskRejectWholeWithoutProof(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -143,8 +363,8 @@ func TestDiskRejectWholeWithoutProof(t *testing.T) {
 		{"legacy Protocol only", "BusProtocol", ""},
 		{"empty protocol", "BusProtocol", diskTestString("")},
 		{"wrong protocol type", "BusProtocol", "<true/>"},
-		{"not whole", "Whole", "<false/>"},
-		{"wrong boolean type", "Whole", diskTestString("true")},
+		{"not whole", "WholeDisk", "<false/>"},
+		{"wrong boolean type", "WholeDisk", diskTestString("true")},
 		{"wrong identity", "DeviceIdentifier", diskTestString("disk9")},
 	}
 	for _, fs := range []string{"hfs", "apfs"} {

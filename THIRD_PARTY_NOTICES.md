@@ -1,5 +1,18 @@
 # Third-party notices
 
+## Linux syscall interface references
+
+The native Btrfs interoperability layouts and request values reference Linux
+v6.12 `include/uapi/linux/btrfs.h`, copyright 2007 Oracle, with SPDX identifier
+`GPL-2.0 WITH Linux-syscall-note`:
+<https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/btrfs.h>.
+The syscall exception is recorded at
+<https://github.com/torvalds/linux/blob/v6.12/LICENSES/exceptions/Linux-syscall-note>.
+No kernel implementation or on-disk parser is vendored. These references do not
+change the module notices below or certify a complete distribution/license inventory.
+
+## Go module dependencies
+
 The module dependency set includes:
 
 - `golang.org/x/sys v0.51.0` — supplemental operating-system interfaces, including

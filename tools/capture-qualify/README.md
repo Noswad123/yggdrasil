@@ -1,8 +1,9 @@
 # Fixture-only Mac qualification launcher
 
 This developer helper is **not `ygg`**, an installer or a source-handoff command.
-It launches only a pinned synthetic test suite. The public Darwin capture gate
-stays disabled regardless of its result. See the
+It launches only a pinned synthetic test suite and never changes capture admission.
+Archived bundles contain the earlier disabled-gate source; current Darwin arm64 API
+availability came from a later explicit owner-selected source change. See the
 [qualification checkpoint](../../docs/plans/handoff-native-qualification.md).
 
 ## Prepared binary bundle
@@ -11,7 +12,9 @@ An operator bundle contains native arm64/amd64 launchers and capture fixture tes
 binaries, an architecture selector, source-input identity, checksums and notices.
 The launcher needs no Go, Python or developer-tool installation on the Mac.
 Cross-building the bundle on Linux is not native qualification; the Mac-specific
-preflight/physical-disk checks themselves still need native execution.
+preflight/fixtures subsequently passed the scoped operator ARM report. Old artifacts,
+their false-gate metadata and test IDs stay unchanged. The historical packager
+refuses enabled source; do not relabel new API tests as that old qualification.
 
 After verifying the archive's separately supplied SHA-256 and extracting to a new
 owned directory, `./qualify-macos` performs preflight only. It creates no fixtures.
@@ -31,8 +34,11 @@ do not automatically remove security attributes or disable OS protections.
   backing before fixture creation. Disk images, RAM/virtual/unproven backing and
   unknown schemas refuse, not fall back to `/tmp`. This trusts host OS reporting,
   not a hypervisor-proof hardware claim.
-- Bind only the selected container/stores; do not inventory unrelated user disks,
-  serials, credentials, accounts or volumes. Only whitelisted report metadata is kept.
+- Query detailed metadata only for selected containers/stores. If a selected store
+  or whole reports the known `Unknown` classification, one bounded physical-disk
+  inventory supplies exact whole-disk ID membership; unrelated inventory details
+  are ignored and never returned or queried further. No serials, credentials,
+  accounts or volume names are retained.
 - Isolate HOME/XDG/TMPDIR/GOTMPDIR and child environment. No Go/build/network/Git/SSH,
   real-repository operation, profile load, installer or production activation occurs.
 - Launch one fixed test binary/argument vector in an owned process group. A single
@@ -57,7 +63,14 @@ Linux tests use synthetic manifests/plists, mocked Mac platform/execution and on
 the current Go test binary for owned-process cancellation tests. No native Mac
 behavior is claimed by those tests. Privilege-only branches may skip and must be
 reported. The runner's disk proof uses `BusProtocol`, not the terminal display label
-`Protocol`; unsupported actual schemas still stop preflight conservatively.
+`Protocol`, and canonical typed `WholeDisk` (legacy `Whole` is accepted only when
+typed and consistent). `Unknown` is never accepted from an Apple Fabric name,
+device number or missing field alone: it additionally requires membership in the
+OS `diskutil list -plist physical` `WholeDisks` list. Explicit virtual/image/RAM,
+contradictions, missing or malformed classifications and unlisted IDs refuse.
+The optional inventory is parsed once per verification with at most 64 valid,
+unique whole-disk IDs and at most 19 total bounded metadata queries. Unsupported
+actual schemas still stop preflight conservatively; no storage-check bypass exists.
 
 Prepare bundles only from reviewed source inputs, using a pinned existing compiler,
 offline modules and owned disk-backed build outputs. Pin fixture hashes/source

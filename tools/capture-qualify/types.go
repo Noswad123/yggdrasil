@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"os"
+
+	"yggdrasil/internal/handoff/storageproof"
 )
 
 const (
@@ -44,11 +46,7 @@ type platformInfo struct {
 	KernelRelease  string `json:"kernel_release"`
 }
 
-type diskInfo struct {
-	Filesystem    string   `json:"filesystem"`
-	Mount         string   `json:"mount"`
-	PhysicalDisks []string `json:"physical_disks"`
-}
+type diskInfo = storageproof.Info
 
 type suiteResult struct {
 	Exit        int      `json:"exit"`

@@ -35,6 +35,8 @@ Commands:
   worktree list|open|create|remove    Discovery and saved complete-plan create/remove apply
   worktree operation retry|reconcile Explicit reviewed stage retry or evidence reconciliation
   worktree api                       One strict JSON request on stdin, one result
+  handoff start --profile FILE --branch NAME
+                                    Review-only clean-source/worktree preview; no create/send
 
 Global flags go before the command; command flags go before positional paths.
 Track, attach, and restore apply changes by default; use --dry-run to preview
@@ -99,6 +101,12 @@ func runWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	}
 	if command == "worktree" || command == "capabilities" {
 		return runWorktree(command, commandArgs, *dir, *dataRoot, *stateRoot, stdin, stdout, stderr)
+	}
+	if command == "handoff" {
+		if global.NFlag() != 0 {
+			return rejectHandoffGlobalRoots(stdout, stderr)
+		}
+		return runHandoff(commandArgs, stdout, stderr)
 	}
 	if *stateRoot != "" {
 		return fail(errors.New("--state-root is only supported by worktree commands"))

@@ -41,10 +41,11 @@ type fileState struct {
 }
 
 type sourceRoot struct {
-	file  *os.File
-	path  string
-	chain [32]byte
-	state directoryState
+	file   *os.File
+	path   string
+	chain  [32]byte
+	state  directoryState
+	strict bool // Held roots check cleanup failures even on failing reads.
 }
 
 type observed struct {
@@ -223,6 +224,9 @@ func (root *sourceRoot) identity() string {
 }
 
 func (root *sourceRoot) verify(ctx context.Context) (err error) {
+	if root.strict {
+		return root.observeVerify(ctx)
+	}
 	fresh, err := openRoot(ctx, root.path)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -279,7 +283,9 @@ func (root *sourceRoot) openLeaf(ctx context.Context, path string) (leaf *leafHa
 	var owned *os.File
 	defer func() {
 		if owned != nil {
-			_ = owned.Close()
+			if closeErr := owned.Close(); closeErr != nil && root.strict {
+				leaf, record, err = nil, observed{}, ErrIO
+			}
 		}
 	}()
 	h := sha256.New()
@@ -324,7 +330,9 @@ func (root *sourceRoot) openLeaf(ctx context.Context, path string) (leaf *leafHa
 	owned = nil // Ownership transfers to leaf, including on validation failure.
 	record.state, err = leafState(state, root.state.dev)
 	if err != nil {
-		_ = leaf.Close()
+		if closeErr := leaf.Close(); closeErr != nil && root.strict {
+			return nil, observed{}, ErrIO
+		}
 		return nil, observed{}, err
 	}
 	record.dirs = fingerprint(h)
@@ -340,10 +348,13 @@ func (root *sourceRoot) verifyLocation(ctx context.Context, path string, expecte
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if root.strict && err == ErrIO {
+			return ErrIO
+		}
 		return ErrChanged
 	}
 	defer func() {
-		if closeErr := leaf.Close(); closeErr != nil && err == nil {
+		if closeErr := leaf.Close(); closeErr != nil && (err == nil || root.strict) {
 			err = ErrIO
 		}
 	}()
@@ -354,6 +365,12 @@ func (root *sourceRoot) verifyLocation(ctx context.Context, path string, expecte
 }
 
 func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer []byte, actual, declared *int64, settings captureSettings) (record observed, err error) {
+	return root.readTo(ctx, path, pass, buffer, actual, declared, settings, nil)
+}
+
+// The metadata-only path always passes nil. An explicit trusted local byte-copy
+// caller can supply its owned staging writer; no profile/remote callback exists.
+func (root *sourceRoot) readTo(ctx context.Context, path string, pass int, buffer []byte, actual, declared *int64, settings captureSettings, sink io.Writer) (record observed, err error) {
 	if err := root.verify(ctx); err != nil {
 		return observed{}, err
 	}
@@ -362,7 +379,7 @@ func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer 
 		return observed{}, err
 	}
 	defer func() {
-		if closeErr := metadata.Close(); closeErr != nil && err == nil {
+		if closeErr := metadata.Close(); closeErr != nil && (err == nil || root.strict) {
 			record, err = observed{}, ErrIO
 		}
 	}()
@@ -382,6 +399,11 @@ func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer 
 	if settings.checkpoint != nil {
 		settings.checkpoint("before-data-open", pass, path)
 	}
+	if root.strict {
+		if err := root.verifyLocation(ctx, path, record); err != nil {
+			return observed{}, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return observed{}, err
 	}
@@ -392,7 +414,7 @@ func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer 
 		return observed{}, openErr
 	}
 	defer func() {
-		if closeErr := data.Close(); closeErr != nil && err == nil {
+		if closeErr := data.Close(); closeErr != nil && (err == nil || root.strict) {
 			record, err = observed{}, ErrIO
 		}
 	}()
@@ -406,6 +428,11 @@ func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer 
 	}
 	if settings.checkpoint != nil {
 		settings.checkpoint("data-validated", pass, path)
+	}
+	if root.strict {
+		if err := root.verifyLocation(ctx, path, record); err != nil {
+			return observed{}, err
+		}
 	}
 	h := sha256.New()
 	reader := io.LimitReader(data, record.state.size+1)
@@ -421,6 +448,12 @@ func (root *sourceRoot) read(ctx context.Context, path string, pass int, buffer 
 			return observed{}, handoff.ErrLimitExceeded
 		}
 		_, _ = h.Write(buffer[:n])
+		if sink != nil && n > 0 {
+			written, writeErr := sink.Write(buffer[:n])
+			if writeErr != nil || written != n {
+				return observed{}, ErrIO
+			}
+		}
 		if n > 0 && settings.checkpoint != nil {
 			settings.checkpoint("read-chunk", pass, path)
 		}

@@ -59,7 +59,9 @@ func inspectLeaf(parent *os.File, name string) (metadata *os.File, state nativeS
 	metadata = os.NewFile(uintptr(fd), "source-metadata")
 	state, err = stat(metadata)
 	if err != nil {
-		_ = metadata.Close()
+		if closeErr := metadata.Close(); closeErr != nil {
+			return nil, nativeState{}, ErrIO
+		}
 		return nil, nativeState{}, err
 	}
 	return metadata, state, nil

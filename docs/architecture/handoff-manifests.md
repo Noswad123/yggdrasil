@@ -7,11 +7,24 @@ export/collection decoding, inventory and identity validation, content compariso
 current local approval checks and affected-path conflict review. It opens no files,
 spawns no commands, discovers no approvals, contacts no hosts and writes nothing.
 
-The separate [local capture adapter](handoff-capture.md) now reads selected files
-on Linux; the validation package itself remains filesystem-free.
-There is **no Start/Collect CLI, profile loader, remote helper,
-Git/SSH transport, journal, filesystem apply or installed workflow**. The accepted
-clean-baseline/conflict-refusal v1 requirements still need runtime integration.
+The separate [local capture adapter](handoff-capture.md) reads selected files on
+Linux/Darwin arm64; the validation package itself remains filesystem-free.
+[Start](handoff-start-preview.md) supplies profiles, preview, separately confirmed
+local creation and retained-payload evidence. A [framed stream/helper](handoff-transfer.md)
+now verifies one received stream without filesystem effects. Separate
+[held-root staging](handoff-staging.md) creates only an approved new workspace;
+the [helper receive/retained sender](handoff-receive.md) boundary is separately
+implemented. Separate internal SSH transport and a
+[local-file Collect recovery/review candidate](handoff-collect.md) now exist;
+the local Collect CLI is not a remote capture client. An independent
+[read-only Linux producer/helper](handoff-remote-collect.md) now emits Collection plus
+a new capture envelope around unchanged transfer framing. Pure `ReturnedExport`
+owns the shared full-inventory mapping; `collect.ReturnExport` preserves its wrapper
+behavior. Native local recovery/privacy validation remains pending despite its
+updated, source-reviewed implementation.
+Separate [Apply](handoff-apply.md) and [interactive composition](../guides/handoff-interactive.md)
+are implemented; public Send/Apply execution remains blocked. There is **no accepted
+installed complete workflow**; see the [finite completion gates](../plans/handoff-completion.md).
 Existing worktree/store wire formats, behavior and receipts are unchanged. This
 internal format is not a published compatibility promise or completed ARC-0060/0061.
 
@@ -64,7 +77,7 @@ source approval, proof of complete filesystem capture or permission to apply.
   Decomposed names can be valid alone; equivalent colliding spellings are refused.
 - These are lexical rules, not physical identity, link-count/symlink observation,
   filesystem encoding support or a hostile concurrent-writer sandbox. Such checks
-  belong to the separately bounded local capture and future apply adapters.
+   belong to the separately bounded local capture and [Apply](handoff-apply.md) adapters.
 
 | Bound | Enforced value |
 | --- | --- |
@@ -131,6 +144,7 @@ contact hosts or use private profiles. They are not a real Mac/SSH roundtrip.
 Exact commands, results, review corrections and retained-resource accounting belong
 to the canonical ticket/session evidence. Continue with the
 [remote handoff plan](../plans/remote-handoff.md) and [local capture contract](handoff-capture.md);
-actual repository integration and guarded transport/apply remain separate assignments.
+native/installed repository integration and guarded transport/Apply acceptance remain
+separate from pure-data validation.
 
 [Architecture index](index.md) · [Documentation index](../index.md)

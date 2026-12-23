@@ -1,0 +1,283 @@
+# Start profiles, review and local payload staging
+
+## Implemented command and effect boundary
+
+`ygg handoff start --profile FILE --machine SSH_ALIAS --branch BRANCH [--base REF] [--operation-id UUID]`
+now produces a bounded local JSON preview. Base defaults to HEAD; an omitted
+operation ID is allocated once and returned. Production preview requires Darwin
+arm64, keeping the Mac-owned Git producer boundary. Help/parsing and profile
+validation do not need a producer host; Linux integration tests use the private
+planner only with owned synthetic repositories.
+
+**The default invocation cannot apply a plan, create a branch/worktree, capture
+source or retain a payload.** The separate explicit local-execution invocation
+below is required for those local effects. Neither path runs project commands,
+installs tools or contacts SSH. There is no `--apply` flag or implicit next-stage
+execution. The default invocation's disposition is
+`preview_only`; failures are `refused` with a null plan. The help explicitly calls
+out that nothing is created or sent. A preview reserves no path or branch.
+
+The dispatcher runs before private-store default/initialization paths. Global `-C`,
+data-root and state-root overrides are refused as JSON before profile/store access;
+the profile is the single explicit root selection for this local review.
+This is code availability, not an installed/qualified end-to-end Mac command.
+
+## Closed external profile
+
+The external selection contract is `ygg.handoff.profile.v2`, integer version 2;
+legacy `ygg.handoff.profile.v1`, integer version 1, is still accepted. Every
+field is required, including empty excluded arrays. Maximum input/canonical bytes:
+64 KiB. Duplicate/unknown/exact-case aliases, nulls, omissions, invalid Unicode and
+fractional/exponent integer spellings refuse. Profiles contain **data and intent,
+not approvals, callbacks or shell arguments**.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `revision` | Stable safe slug and positive revision, included in canonical digest. |
+| `source_dir` | Explicit clean physical source checkout root. |
+| `worktree_parent` | Placement parent; target name freezes as `handoff-<operation UUID>`. |
+| `operation_root` | External payload/journal root; preview creates nothing there. Local execution requires it already exist privately on proven physical storage. |
+| `lifecycle_state_root`, `lifecycle_data_root` | Explicit lifecycle namespaces, not home/default selection. |
+| `destinations[].ssh_host` (v1: `remote.ssh_host`) | Safe alias selected exactly by `--machine`, not user/password/option/command text. No SSH/config lookup. |
+| `destinations[].address_family`, `destinations[].root` (v1: `remote.*`) | Explicit auto/ipv4/ipv6 and remote POSIX workspace parent. Separate namespace, not local writes. |
+| `policy.paths`, `policy.excluded` | Nonempty exact portable file list and explicit nonnil excluded prefixes, sorted/bounded. No globs or recursion. |
+
+V2 replaces `remote` with 1–32 `Remote` entries in `destinations`; all other fields
+are shared. Every entry, including unselected destinations, is validated. Duplicate
+exact aliases refuse. `--machine` is required even for one entry and is the
+case-sensitive literal `ssh_host` alias itself, not a separate machine mapping.
+There is no default, override or independent host discovery. Selectors are bounded
+to 1–128 ASCII characters matching `[A-Za-z0-9][A-Za-z0-9._-]*`; repeated, empty,
+malformed or unmatched CLI selectors refuse. V1 permits omission; when supplied,
+the selector must exactly assert its embedded `remote.ssh_host`, never replace it.
+
+Resolution returns the unchanged v1 internal profile with the selected remote and
+shared fields. Existing v1 profile/preview/record formats and digest computation
+remain unchanged. Selected alias/root/family plus shared data and revision bind the
+saved plan. Changing them requires a new preview. Valid unselected edits or
+destination reordering do not invalidate it unless revision changes; malformed
+unselected entries still refuse the complete profile.
+
+The separate [internal SSH transport](handoff-sshpeer.md) binds this resolved v1
+profile digest and selected alias/family/root, plus explicit caller-configured local
+SSH and remote-helper path/digest selections and a narrow environment. It adds no
+profile fields or user `--ssh` flags. Its constructor only inspects local artifacts;
+library Control/StartReceive calls can invoke SSH, but neither Start path calls them.
+It reuses generic `InspectPinned`/`LaunchPinned` on Linux amd64/arm64 plus an internal
+Darwin arm64 candidate; SSH New/Identity use `InspectPinned`, not `localpeer.New`.
+Typed local helper transport stays Linux-only; Intel Mac and other launcher platforms
+refuse. Darwin named-path execution requires cooperative stable writers and native
+Mac/SSH runtime qualification remains pending. This changes neither Start path's
+effect boundary nor the blocked public coordinator gate. The separate
+[send command](../guides/handoff-send.md) now offers offline intent and explicitly
+approved SSH metadata review; its execution attempt remains qualification-blocked.
+
+Local roots must be clean absolute paths (no `~` expansion) with conservative NFC/case-fold overlap
+checks; planning additionally requires physical spelling. The worktree parent can
+contain the source as a sibling but cannot be inside it. Operation/state/data roots
+are pairwise disjoint and outside source/placement roots and actual Git metadata/target.
+
+`LoadSelectedProfile` uses the same acquisition checks as v1-only `LoadProfile`,
+reading only the explicitly selected effective-user-owned regular file: bounded,
+single-link, no group/other write, symlinks or unsafe bits, before/after identity/metadata checks.
+It must be outside source, operation and lifecycle/data roots. The CLI reopens it
+after planning and compares canonical digest before emitting. Changed intent refuses;
+textual key ordering/whitespace is not new intent. Cooperating file/parent stability
+is required; this is not a hostile-FS atomic loader.
+
+Actual hostnames, inventories, private paths and profiles stay outside product
+source. No profile/catalog/credential search or account configuration is performed.
+A loaded profile never grants source capture, transfer or apply authority.
+`--profile` remains a FILE path, not a registry name. The suggested operator location
+`~/.config/yggdrasil/handoff/profiles/my-project.json` is not automatically looked up;
+there is no profile setup command. See the [operator guide](../guides/handoff-profiles.md)
+for a complete v2 example and distinct preview/local-effect commands. Format support
+does not establish installed/native acceptance or open any production gate.
+
+## Native read observations and safety
+
+The planner:
+
+1. Validates/clones profile/arguments, with a ten-second overall context.
+2. Uses existing lifecycle discovery to bind repository/common Git directory and
+   selected physical checkout reference; refuses bare/prunable/unavailable sources.
+3. Refuses grafts/replacement refs, unsupported index flags, gitlinks/submodules,
+   clean/process filter configurations and filter attributes before status can
+   invoke conversions or enter a nested submodule configuration domain.
+4. Checks native Git cleanliness for tracked/staged/ordinary untracked changes;
+   no stash/reset/index refresh or hidden dirty baseline is created.
+5. Resolves the requested base to an exact commit, reads committed tree metadata
+   and requires each selected path to be a tracked regular/executable bounded blob.
+6. Calls existing `Engine.Handle` with a **create preview only**: fixed UUID/branch,
+   exact base/target, nil presentation and no apply/effect fields.
+7. Rechecks identity/inventory, cleanliness, HEAD, ref resolution and declared-tree
+   digest, then freezes full local plan/evidence and digest. CLI rechecks the profile.
+
+Git probes use fixed argument vectors, optional locks off, hooks/fsmonitor off,
+inherited Git controls scrubbed, no lazy fetch and no system/global Git config.
+Global attributes are outside this read scope. Repository-local clean/process
+programs and attribute-file overrides are **refused**, not disabled to obtain a
+different cleanliness certificate. Working and cached filter attributes for all
+tracked paths—including unselected files—must have no active filter declaration.
+Configurations/writers must cooperate and stay stable; this is not a native-code
+sandbox or universal hard-I/O deadline guarantee.
+
+Git status can inspect tracked contents and attribute metadata internally, not
+only filenames in the export policy. Selecting a repository for preview permits
+these native read observations; it is not the source reader's selective-byte grant.
+Ignored nonselected dependencies/private files are not automatically inventoried
+or exported; ignored-source exceptions are unsupported in this first slice.
+
+Lifecycle preview observes registry/receipt/preferences metadata even with explicit
+placement. It does not initialize ownership/private stores, attach files or acquire
+effect consent. No private payload/allowlist capture is selected by no-presentation
+preview. Do not describe it as operational-content-read-free. Local Git creation
+uses the stricter helper/private-store admission below, without changing lifecycle's
+general hook/helper/attachment policy.
+
+## Output, evidence and limits
+
+Local output `ygg.handoff.cli.v1` wraps `ygg.handoff.start-preview.v1`: profile/policy
+digests, source inventory/ref/HEAD, pinned base, exact declared files, remote intent,
+future operation root, complete public lifecycle plan/evidence and warnings. Entire
+JSON is bounded before writing; maximum preview/envelope1MiB. Errors are sanitized
+with null plans. This local plan contains paths for operator review; do not ship
+it wholesale or treat its nested lifecycle plan as handoff apply permission.
+
+Blob IDs and committed sizes/modes are **Git provenance**, not content SHA-256 or
+actual bytes after checkout filters/platform behavior. No capture/approval/durability
+is inferred from a digest, UUID or clean sample. Actual bytes must be verified later.
+
+Git output <=8MiB per probe; tree/index <=100,000 records; selected paths <=20,000
+within profile bounds; selected blobs <=64MiB each/1GiB aggregate. Lifecycle adds
+its own request/response/namespace bounds. Limit/identity/dirty/filter failures refuse
+rather than return partial plans. Native commands/filesystem syscalls are not
+claimed universally sandboxed or interruptible.
+
+## Reviewed local execution
+
+```text
+ygg handoff start --execute-local --profile FILE --machine SSH_ALIAS --plan-file PREVIEW.json --confirm-plan DIGEST --quiescent
+```
+
+This is a distinct **Mac arm64-only** effect path, not a complete remote Start.
+`PREVIEW.json` is the complete plain plan or successful preview CLI envelope. The
+owner-controlled, single-link, bounded regular file must retain every field,
+including zero values and full nested lifecycle evidence. Duplicate/unknown fields,
+incomplete plans, bad digests and changed profiles refuse. `--confirm-plan` requires
+the exact lowercase hexadecimal plan digest; `--quiescent` acknowledges stable source,
+configuration and cooperating writers. Profiles/digests alone never grant permission.
+Repeat the preview's exact machine on local execution; v2 requires explicit selection
+again, and any selected/shared intent change makes the plan stale. V1 retains the
+optional exact-host assertion behavior described above.
+
+Execution regenerates and compares the full preview before reserving the operation.
+The requested base is now the reviewed pinned commit, not a newly resolved symbolic
+ref. Source HEAD/inventory/identity and all remaining intent must still agree.
+
+The first local slice deliberately refuses rather than suppresses checkout helpers:
+effective filter, hook, fsmonitor, attributes/include and related helper settings;
+inherited Git/hook-bridge controls; ordinary `post-checkout`, `reference-transaction`
+and `post-index-change` hooks; managed-hook artifacts; base-tree gitlinks; and any
+existing repository private store. Only config key names are inspected, not private
+values or payloads. Admission repeats before creation and before source capture.
+There is no setup, private attachment or host presentation request. These samples
+require cooperative configuration stability; they are not a hostile-writer lock.
+
+The operation root must be pre-existing, physical, effective-user-owned `0700`,
+outside the source/Git/lifecycle roots, with at least2GiB currently free. The shared
+bounded native APFS/HFS metadata proof is reused, not a new disk-name exemption.
+Capacity is sampled, not reserved. At most128 operation-root entries are admitted;
+existing operations are never overwritten, adopted, replayed or automatically removed.
+
+An exclusive operation namespace retains `intent.json` with the complete reviewed
+plan and newly allocated workspace/incarnation IDs. Create intent and result are
+recorded separately around the **existing lifecycle saved-plan/apply engine**. Only
+a new, complete successful creation with matching repository/base/path/checkout
+lineage can advance. Historical, partial or unknown outcomes stop for inspection.
+The successful checkout is never rolled back if payload production fails.
+
+### Retained payload and acknowledgement
+
+`internal/handoff/payload/` owns private `0700` operation/payload/files directories
+and `0600` evidence/blob files. It captures the exact approved checkout selection,
+streams each file through the capture reader to ordinal `files/%06d.bin` members,
+syncs and re-hashes retained bytes, then repeats full selected capture before
+publishing the manifest. Raw files do not introduce archive/link extraction semantics.
+The manifest records the **actual checkout bytes and executable intent**, not Git
+blob bytes; normal platform/EOL conversion can differ from committed provenance.
+Policy paths remain exact and no unselected/private files become payload members.
+
+Readiness is written to a private staging name, synchronized and closed, then
+published with a create-only hard link; the staging link is removed and directory
+synchronized. Failures before publication do not create a new final marker. After
+publication, unlink/sync/acknowledgement failure may leave a complete visible marker:
+`ErrPublication`/`publication_unknown` is **not success or permission to retry**.
+Marker presence alone never establishes an acknowledged/durable completed operation.
+Record serialization accepts only trusted size-bounded caller values; its1MiB limit
+bounds persisted evidence, not arbitrary caller allocation. Existing formats/receipts
+and unrelated worktree/store behavior are unchanged.
+
+Only acknowledged creation, payload verification/publication and result recording
+return `local_ready`. JSON `local_start` retains operation/worktree paths and independent
+Git/payload/lifecycle outcomes on partial/unknown errors; native errors are sanitized.
+`payload-started.json`/`payload-result.json` preserve the export-stage boundary.
+Interrupted or uncertain work stays private for explicit inspection, not automatic
+resume or rollback. Syncs are not a hardware-independent power-loss transaction;
+cooperating writers must remain quiescent and filesystem calls are not universally
+interruptible. No source apply, SSH invocation or remote readiness is implied.
+
+Send requires the saved complete successful local-ready CLI envelope, not the plain
+result or a payload readiness marker, and the original successful exit/output
+observation. Its `--acknowledge-local-ready` is a trusted local assertion, never
+inferred from retained metadata. [Send orchestration](handoff-send.md) validates
+create/payload provenance without recreating the checkout, recapturing, invoking Git
+or replaying Start. Send requires the exact `--machine` even with a v1 profile.
+
+The separate [local-file Collect candidate](handoff-collect.md) reuses the same strong
+acknowledgment and strict complete historical records, not payload marker adoption.
+`ReadyInspection.Checkout` now exposes historical `CheckoutProof` only after full
+create-result validation: repo/namespace/checkout UUID/ref/path/branch/base commit.
+Collect revalidates current discovery/registry and affected paths before/after review;
+this addition is neither current checkout truth nor apply authority. Its separate
+current ingress policy does not replace the exact historical profile/source policy.
+
+## Verification and next slice
+
+Owned synthetic TS/Python repositories test both effect-free preview and real local
+lifecycle creation plus payload verification through private Linux test seams.
+Admission refusals, helper non-execution, historical/partial/unknown results, retained
+checkout on payload failure, create-only operation replay refusal and staged-marker
+I/O/publication failures are covered. CLI tests use explicit owned files and private
+callbacks; no runtime backend/platform bypass exists. Start and CLI test binaries
+cross-compile for both Darwin architectures; Intel production remains unsupported.
+Native Mac Start has not executed; cross-compilation is not that evidence. Earlier
+native capture evidence is not relabeled as Start or new streaming-path tests.
+
+The [Git-free stream](handoff-transfer.md), [guarded destination staging](handoff-staging.md)
+and [receive helper/retained sender](handoff-receive.md) are implemented separately.
+They are now composed by a separate [send review/attempt command](../guides/handoff-send.md),
+with optional [interactive composition](../guides/handoff-interactive.md), not implicit
+effects in classic Start. The [coordinator](handoff-coordinator.md)
+keeps public execution qualification-blocked; the [native destination fixture bundle](../plans/destination-native-qualification.md)
+is prepared but awaits separately selected native evidence and owner review. Native
+Start, runtime qualification of the internal Darwin arm64 transport candidate,
+helper/SSH and destination qualification and end-to-end Start-send acceptance
+remain separate. Real source policy/operator
+paths and transfers require explicit review; no application setup, real-profile
+execution, live SSH Collect or automatic deployment follows from this local slice.
+Local-file Collect recovery/review and separate [Apply](handoff-apply.md) now exist;
+public Apply execution and native usability qualification remain blocked. Its [privacy implementation](handoff-collect.md#darwin-fd-privacy-protocol)
+is updated and source-reviewed; native ordinary-root validation remains pending.
+The independent [read-only Linux Collect producer/helper](handoff-remote-collect.md)
+now opens an exact already published workspace using caller-known baseline and
+original receipt/zero-exit ACK assertion. It does not replay Start, create a remote
+namespace or change these qualification gates. The separate
+[SSH Collect client](handoff-ssh-collect.md) now reviews/captures and adapts that
+envelope internally; it neither replays Start nor bypasses blocked public Send,
+and native recovery/runtime qualification remains pending.
+See [helper build operations](../operations/handoff-build.md) and the
+[finite completion checklist](../plans/handoff-completion.md) for current delivery scope.
+
+[Architecture index](index.md) · [Lifecycle contract](worktree-checkpoint.md) ·
+[Remote handoff plan](../plans/remote-handoff.md)
