@@ -5,6 +5,8 @@ installation, native qualification or permission to operate on real sources.
 
 - [Handoff profiles](handoff-profiles.md): explicit profile files, exact machine
   selection, read-only preview and separately reviewed local execution.
+- [Local handoff readiness](handoff-readiness.md): separate read-only saved-preview
+  checks, inactive-filter admission and a non-approving local sample; Mac arm64 only.
 - [Handoff send](handoff-send.md): continue acknowledged local readiness with offline
   intent, approved SSH metadata review and a still qualification-blocked attempt.
 - [Handoff Collect](handoff-collect.md): explicit local-fixture preview and confirmed

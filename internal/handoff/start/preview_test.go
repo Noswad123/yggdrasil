@@ -37,6 +37,11 @@ func fixtureGit(t *testing.T, dir string, args ...string) string {
 
 func startFixture(t *testing.T, python bool) Profile {
 	t.Helper()
+	// Native admission intentionally sees native config. Keep fixture observation
+	// isolated from the developer's real global settings and user attributes.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -294,7 +299,11 @@ func TestStartFilterPreflightNeverExecutesPrograms(t *testing.T) {
 				}
 			}
 			plan, err := preview(context.Background(), p, Args{fixtureOperation, "feature/filter-refusal", "HEAD"})
-			requirePreviewFailure(t, p, err, plan, ErrFilters)
+			want := ErrFilters
+			if kind == "external-attributes" {
+				want = ErrHelpers
+			}
+			requirePreviewFailure(t, p, err, plan, want)
 			if _, err := os.Lstat(marker); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("filter program ran during refusal: %v", err)
 			}

@@ -40,8 +40,9 @@ func (m *handoffMachine) Set(value string) error {
 }
 
 type handoffError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string                 `json:"code"`
+	Message string                 `json:"message"`
+	Details []start.ReadinessIssue `json:"details,omitempty"`
 }
 
 // A failed response always has a null plan, including failures after planning.
@@ -57,6 +58,9 @@ type handoffResponse struct {
 }
 
 func runHandoff(args []string, stdout, stderr io.Writer) int {
+	if handoffReadinessSelected(args) {
+		return runHandoffReadiness(args, stdout, stderr, start.CheckReadiness)
+	}
 	if handoffInteractiveSelected(args) {
 		return runHandoffInteractive(args, stdout, stderr, handoffInteractiveProduction())
 	}
@@ -83,7 +87,7 @@ func handoffInteractiveSelected(args []string) bool {
 	if len(args) == 0 || (args[0] != "start" && args[0] != "collect") {
 		return false
 	}
-	boolean := map[string]bool{"interactive": true, "json": true, "execute-local": true,
+	boolean := map[string]bool{"interactive": true, "json": true, "execute-local": true, "check-readiness": true,
 		"quiescent": true, "remote": true, "recover-local": true, "review-remote": true,
 		"capture-remote": true, "acknowledge-local-ready": true, "acknowledge-workspace": true,
 		"acknowledge-recovery": true}
@@ -149,7 +153,7 @@ func runHandoffWithPreview(args []string, stdout, stderr io.Writer, preview func
 	}
 	if len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h") ||
 		len(args) == 2 && args[0] == "start" && (args[1] == "--help" || args[1] == "-h") {
-		response.Help = handoffHelp
+		response.Help = handoffHelp + "\n" + handoffReadinessHelp
 		return emit(0)
 	}
 	if len(args) == 0 || args[0] != "start" {
@@ -230,9 +234,9 @@ func handoffClassifyError(err error) handoffError {
 		{context.Canceled, "canceled", "Handoff canceled; inspect any retained local operation."},
 		{start.ErrBounds, "bounds", "Handoff preview exceeds bounds."},
 		{start.ErrPolicy, "policy", "Declared handoff policy refused."},
-		{start.ErrFilters, "filters", "Repository source-conversion filters are unsupported in this read-only preview."},
+		{start.ErrFilters, "filters", "Repository source conversion is unsupported; see details."},
 		{start.ErrApproval, "approval", "Fresh exact plan confirmation and quiescence are required."},
-		{start.ErrHelpers, "helpers", "Local Start requires no checkout helpers and no private store."},
+		{start.ErrHelpers, "helpers", "Local Start admission refused an unsupported checkout or private-store context; inspect details. Do not disable Git helpers or change global configuration to bypass admission."},
 		{start.ErrOperation, "existing_operation", "Operation exists; inspect retained evidence without replay."},
 		{start.ErrStorage, "storage", "Private pre-existing physical operation storage is required."},
 		{start.ErrLocalUnknown, "unknown", "Local Start outcome is unconfirmed; inspect retained operation evidence."},
@@ -247,8 +251,8 @@ func handoffClassifyError(err error) handoffError {
 		{start.ErrLifecycle, "lifecycle", "Lifecycle request refused or inconsistent."},
 	} {
 		if errors.Is(err, entry.err) {
-			return handoffError{Code: entry.code, Message: entry.message}
+			return handoffError{Code: entry.code, Message: entry.message, Details: start.ReadinessIssues(err)}
 		}
 	}
-	return handoffError{Code: "preview", Message: "Handoff preview unavailable."}
+	return handoffError{Code: "preview", Message: "Handoff preview unavailable.", Details: start.ReadinessIssues(err)}
 }

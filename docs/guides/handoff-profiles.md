@@ -65,6 +65,14 @@ namespace and do not designate local writes.
 4. For local execution, reload with the same selector, verify the saved complete
    plan and exact digest, then regenerate/revalidate before any local effect.
 
+Between preview and separately approved execution, the distinct
+[`--check-readiness` interface](handoff-readiness.md) can sample the complete saved
+preview and local prerequisites on Mac arm64. It requires an updated installed
+binary and explicit `--machine`, even for v1. Its separate CLI/result contracts
+return `local_checks_passed`, not `local_ready` or approval; confirmation,
+quiescence, branch/base and interactive flags are not accepted. It creates nothing
+and uses no SSH. Stale input requires a fresh preview, never a rewritten saved plan.
+
 ## Edge Cases
 
 - Missing v2 selectors and explicitly empty, malformed, repeated or unmatched
@@ -79,9 +87,15 @@ namespace and do not designate local writes.
   of excluded prefixes; selected files cannot fall under it. Preview requires clean
   committed tracked regular/executable files, with portable path and size checks.
 - Preview is not a reservation or export permission. Local execution also requires
-  pre-existing private physical operation storage, helper-free Git and no repository
-  private store. Existing operations are not replayed; inspect retained evidence
-  after partial/unknown outcomes. See the authoritative contract below for admission
+  pre-existing private physical operation storage, inactive checkout processing and
+  no repository private store. Configured inactive LFS/other drivers can pass only
+  after whole-checkout native and guarded attribute checks, not merely the selected
+  export files; even a README-only policy has no exemption. Unsupported configuration
+  contexts still fail closed. Native Git must support `check-attr --source`; the
+  existing core Git 2.31 minimum alone is insufficient. Do not disable filters/LFS
+  or repair global configuration to bypass admission. Existing operations are not
+  replayed; inspect retained evidence after partial/unknown outcomes. See the
+  authoritative contract below for admission
   and recovery boundaries.
 
 ## Example usage
@@ -151,6 +165,7 @@ to repair missing acknowledgment or an uncertain outcome.
 
 ## Related files
 
+- [Read-only readiness workflow and reported Mac example](handoff-readiness.md)
 - [Start profile/preview/local execution contract](../architecture/handoff-start-preview.md)
 - [Remote handoff plan and remaining gates](../plans/remote-handoff.md)
 - [Selection schema and resolution](../../internal/handoff/start/machine_profile.go)

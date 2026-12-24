@@ -30,7 +30,6 @@ const (
 	probeIndex
 	probeReplacements
 	probeTree
-	probeFilterConfig
 	probeIndexStages
 	probeWorkingAttributes
 	probeCachedAttributes
@@ -68,14 +67,11 @@ func gitReadInput(ctx context.Context, repo worktree.Repository, which probe, co
 		args = []string{"ls-files", "-v", "-z"}
 	case probeIndexStages:
 		args = []string{"ls-files", "--stage", "-z"}
-	case probeFilterConfig:
-		args = []string{"config", "--null", "--name-only", "--get-regexp", `^(filter\..*\.(clean|process)|core\.attributesfile)$`}
 	case probeWorkingAttributes, probeCachedAttributes:
-		args = []string{"check-attr", "-z", "--stdin"}
+		args = []string{"check-attr", "--all", "-z", "--stdin"}
 		if which == probeCachedAttributes {
 			args = append(args, "--cached")
 		}
-		args = append(args, "filter")
 	case probeReplacements:
 		args = []string{"for-each-ref", "--format=%(refname)", "refs/replace/"}
 	case probeTree:
@@ -88,9 +84,7 @@ func gitReadInput(ctx context.Context, repo worktree.Repository, which probe, co
 	}
 	base := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "core.trustctime=true",
 		"-c", "core.checkStat=default", "-c", "core.bare=false", "--work-tree=" + repo.SourceDir, "--git-dir=" + repo.GitDir}
-	if which != probeFilterConfig {
-		base = append([]string{"-c", "core.attributesFile=" + os.DevNull}, base...)
-	}
+	base = append([]string{"-c", "core.attributesFile=" + os.DevNull}, base...)
 	cmd := exec.CommandContext(ctx, "git", append(base, args...)...)
 	cmd.Dir = repo.SourceDir
 	cmd.Stdin = bytes.NewReader(input)
@@ -111,10 +105,6 @@ func gitReadInput(ctx context.Context, repo worktree.Repository, which probe, co
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		var exit *exec.ExitError
-		if which == probeFilterConfig && errors.As(err, &exit) && exit.ExitCode() == 1 && out.buffer.Len() == 0 && stderr.buffer.Len() == 0 {
-			return []byte{}, nil
-		}
 		return nil, ErrSource
 	}
 	return out.buffer.Bytes(), nil
@@ -134,13 +124,6 @@ func cleanSource(ctx context.Context, repo worktree.Repository) error {
 	}
 	if len(replaced) != 0 {
 		return ErrIndex
-	}
-	filters, err := gitRead(ctx, repo, probeFilterConfig, "")
-	if err != nil {
-		return err
-	}
-	if len(filters) != 0 {
-		return ErrFilters
 	}
 	index, err := gitRead(ctx, repo, probeIndex, "")
 	if err != nil {
@@ -179,6 +162,15 @@ func cleanSource(ctx context.Context, repo worktree.Repository) error {
 			return ErrIndex
 		}
 	}
+	// A status read may invoke clean/process conversion. Assess the native
+	// checkout context first, even though the read runner masks global config.
+	head, err := worktree.ResolveBase(ctx, repo, "HEAD")
+	if err != nil {
+		return ErrSource
+	}
+	if err := checkoutProcessing(ctx, repo, head); err != nil {
+		return err
+	}
 	// Do not let status recurse into another submodule configuration domain.
 	// Filter attributes are refused in both index and working metadata before
 	// status can invoke a clean/process conversion. We do not disable configured
@@ -192,27 +184,8 @@ func cleanSource(ctx context.Context, repo worktree.Repository) error {
 		if err != nil {
 			return err
 		}
-		if len(paths) == 0 {
-			if len(raw) != 0 {
-				return ErrSource
-			}
-			continue
-		}
-		if len(raw) == 0 || raw[len(raw)-1] != 0 {
-			return ErrSource
-		}
-		parts := bytes.Split(raw[:len(raw)-1], []byte{0})
-		if len(parts) != len(paths)*3 {
-			return ErrSource
-		}
-		for i, path := range paths {
-			if string(parts[i*3]) != path || string(parts[i*3+1]) != "filter" {
-				return ErrSource
-			}
-			value := string(parts[i*3+2])
-			if value != "unspecified" && value != "unset" {
-				return ErrFilters
-			}
+		if err := readinessAttributes(raw, paths, "guarded_source"); err != nil {
+			return err
 		}
 	}
 	status, err := gitRead(ctx, repo, probeStatus, "")

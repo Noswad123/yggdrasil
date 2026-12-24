@@ -170,6 +170,11 @@ func TestLocalStartAdmissionRefusesBeforeEffects(t *testing.T) {
 				fixtureGit(t, p.SourceDir, "config", "--local", "core.hooksPath", filepath.Join(filepath.Dir(p.SourceDir), "unapproved-hooks"))
 			case "smudge-filter":
 				fixtureGit(t, p.SourceDir, "config", "--local", "filter.fixture.smudge", "unapproved-application")
+				// Configuration alone is now admitted when inactive. An active
+				// working attribute must still refuse before status or effects.
+				if err := os.WriteFile(filepath.Join(p.SourceDir, ".gitattributes"), []byte("* filter=fixture\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			result, err := executeLocal(context.Background(), p, plan, a, d)
 			if err == nil || calls != 0 || result.Git != "" && result.Git != "not_attempted" {

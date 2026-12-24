@@ -83,7 +83,7 @@ func TestHandoffHelp(t *testing.T) {
 			return start.PreviewPlan{}, nil
 		})
 		response := handoffTestDecode(t, &out)
-		if code != 0 || stderr.Len() != 0 || response.Help != handoffHelp || response.Plan != nil || response.Error != nil {
+		if code != 0 || stderr.Len() != 0 || response.Help != handoffHelp+"\n"+handoffReadinessHelp || response.Plan != nil || response.Error != nil {
 			t.Fatalf("help %v: code=%d response=%+v stderr=%s", args, code, response, &stderr)
 		}
 	}

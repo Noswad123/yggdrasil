@@ -196,6 +196,11 @@ func (e Engine) createReviewedWithHooks(ctx context.Context, req Request, hooks 
 	if err := e.validateCreatePlan(ctx, req, view, params, hash); err != nil {
 		return createStateError(req, err)
 	}
+	if e.createAdmission != nil {
+		if err := e.createAdmission(ctx, raw.Repository, *req.Plan); err != nil {
+			return createStateError(req, err)
+		}
+	}
 	approval, err := captureAttachmentApproval(ctx, e, raw.Repository)
 	if err != nil {
 		return createStateError(req, err)
@@ -355,6 +360,12 @@ func (e Engine) createReviewedWithHooks(ctx context.Context, req Request, hooks 
 					owner.poisoned = true
 					return ErrStateBlocked
 				}
+				var admissionErr error
+				if e.createAdmission != nil {
+					admissionErr = e.createAdmission(ctx, owner.Repository(), *req.Plan)
+				}
+				// Recheck hook and durable evidence after the policy callback,
+				// including on refusal; it cannot relax the existing fence.
 				if err := approval.check(ctx); err != nil {
 					return err
 				}
@@ -364,6 +375,9 @@ func (e Engine) createReviewedWithHooks(ctx context.Context, req Request, hooks 
 				if hookFence.Check() != nil {
 					owner.poisoned = true
 					return ErrStateBlocked
+				}
+				if admissionErr != nil {
+					return admissionErr
 				}
 				return start()
 			})

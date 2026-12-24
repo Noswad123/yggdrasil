@@ -112,6 +112,10 @@ func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint
 	if err != nil {
 		return PreviewPlan{}, ErrSource
 	}
+	// Local creation checks out the entire base, not just the exported files.
+	if err := checkoutProcessing(ctx, initial.Repository, base); err != nil {
+		return PreviewPlan{}, err
+	}
 	files, treeDigest, err := committedSelection(ctx, initial.Repository, base, p.Policy.Paths)
 	if err != nil {
 		return PreviewPlan{}, err
@@ -153,6 +157,9 @@ func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint
 	currentBase, err := worktree.ResolveBase(ctx, fresh.Repository, args.Base)
 	if err != nil || currentBase != base {
 		return PreviewPlan{}, ErrStale
+	}
+	if err := checkoutProcessing(ctx, fresh.Repository, base); err != nil {
+		return PreviewPlan{}, err
 	}
 	_, currentTree, err := committedSelection(ctx, fresh.Repository, base, p.Policy.Paths)
 	if err != nil || currentTree != treeDigest {

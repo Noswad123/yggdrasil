@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"yggdrasil/internal/handoff/capture"
@@ -206,7 +204,15 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	}
 	result.Disposition = "unknown"
 	result.Git = "unknown"
-	created := deps.apply(ctx, worktree.Engine{StateRoot: p.LifecycleStateRoot, DataRoot: p.LifecycleDataRoot}, request)
+	var admissionErr error
+	engine := (worktree.Engine{StateRoot: p.LifecycleStateRoot, DataRoot: p.LifecycleDataRoot}).WithCreateAdmission(
+		func(ctx context.Context, repo worktree.Repository, plan worktree.Plan) error {
+			// Lifecycle owns its hook lock at the final launch boundary. Recheck
+			// conversion policy here, not localAdmission's pre-acquisition paths.
+			admissionErr = checkoutProcessing(ctx, repo, plan.BaseCommit)
+			return admissionErr
+		})
+	created := deps.apply(ctx, engine, request)
 	result.LifecycleHistorical = created.Historical
 	result.LifecycleDisposition = created.Disposition
 	if created.Error != nil {
@@ -221,13 +227,13 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	if created.Disposition == "refused" && !created.Historical && created.Receipt == nil {
 		result.Disposition = "refused"
 		result.Git = "not_attempted"
-		return result, ErrLifecycle
+		return result, errors.Join(ErrLifecycle, admissionErr)
 	}
 	if created.Disposition == "partial" {
 		result.Disposition = "partial"
 	}
 	if created.Historical || created.Disposition != "succeeded" || created.Error != nil || created.Receipt == nil || created.Phases == nil || created.Phases.Git.State != "succeeded" || created.Phases.Attachment.State != "unconfigured" || created.Phases.Setup.State != "not_requested" || created.Phases.Presentation.State != "not_attempted" {
-		return result, ErrLocalUnknown
+		return result, errors.Join(ErrLocalUnknown, admissionErr)
 	}
 	if created.Receipt.OperationID != plan.OperationID || created.Receipt.RepoID != plan.Source.RepoID || created.Receipt.Status != "complete" || created.Receipt.Plan.Path != plan.Worktree.Path || created.Receipt.Plan.BaseCommit != plan.Source.BaseCommit || created.Receipt.CheckoutID == "" || created.Receipt.CheckoutRef == "" {
 		return result, ErrLocalUnknown
@@ -280,53 +286,23 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	return result, nil
 }
 
-// First local version requires stable helper-free Git config and private-store
-// absence. These are cooperative admission samples, not a hostile config lock.
+// Local Start requires inactive checkout processing and private-store absence.
+// These are cooperative admission samples, not a hostile config lock.
 func localAdmission(ctx context.Context, p Profile, repo worktree.Repository, commit string) error {
 	for _, entry := range os.Environ() {
 		if strings.HasPrefix(strings.ToUpper(entry), "GIT_") {
-			return ErrHelpers
+			return readinessRefuse(ErrHelpers, ReadinessIssue{Reason: "inherited Git environment is unsupported"})
 		}
 	}
 	if len(hookbridge.Scrub(os.Environ())) != len(os.Environ()) {
-		return ErrHelpers
+		return readinessRefuse(ErrHelpers, ReadinessIssue{Reason: "inherited hook context is unsupported"})
 	}
 	for _, path := range []string{filepath.Join(p.LifecycleDataRoot, repo.ID), filepath.Join(repo.CommonDir, "hooks", "post-checkout"),
 		filepath.Join(repo.CommonDir, "hooks", "reference-transaction"), filepath.Join(repo.CommonDir, "hooks", "post-index-change"),
 		filepath.Join(repo.CommonDir, "hooks", ".ygg-post-checkout.json"), filepath.Join(repo.CommonDir, "hooks", "post-checkout.ygg-original"), filepath.Join(repo.CommonDir, ".ygg-post-checkout.lock")} {
 		if _, err := os.Lstat(path); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return ErrHelpers
+			return readinessRefuse(ErrHelpers, ReadinessIssue{Reason: "private store, checkout hook or managed hook state exists or cannot be inspected", View: "local_admission", Path: path})
 		}
 	}
-	args := []string{"--git-dir=" + repo.GitDir, "--work-tree=" + repo.SourceDir, "config", "--includes", "--null", "--name-only", "--get-regexp",
-		`^(filter\..*\.(clean|smudge|process|required)|core\.(hookspath|fsmonitor|attributesfile|alternaterefscommand)|include\.path|includeif\..*\.path|submodule\.recurse)$`}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = repo.SourceDir
-	cmd.WaitDelay = 2 * time.Second
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
-	left, mutex := MaxGitBytes, &sync.Mutex{}
-	out, stderr := &gitOutput{mu: mutex, left: &left}, &gitOutput{mu: mutex, left: &left}
-	cmd.Stdout = out
-	cmd.Stderr = stderr
-	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 || out.buffer.Len() != 0 || stderr.buffer.Len() != 0 {
-			return ErrHelpers
-		}
-	}
-	if out.buffer.Len() != 0 {
-		return ErrHelpers
-	}
-	// The requested base may differ from source HEAD: refuse gitlinks throughout
-	// its tree too, not just the current index observed by preview.
-	raw, err := gitRead(ctx, repo, probeTree, commit)
-	if err != nil {
-		return err
-	}
-	for _, record := range bytes.Split(raw, []byte{0}) {
-		if bytes.HasPrefix(record, []byte("160000 ")) {
-			return ErrHelpers
-		}
-	}
-	return nil
+	return checkoutProcessing(ctx, repo, commit)
 }

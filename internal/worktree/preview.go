@@ -13,8 +13,20 @@ import (
 )
 
 type Engine struct {
-	StateRoot string
-	DataRoot  string
+	StateRoot       string
+	DataRoot        string
+	createAdmission func(context.Context, Repository, Plan) error
+}
+
+// WithCreateAdmission returns a copy with an additional fresh-create policy check.
+// The check must be bounded, synchronous, metadata-only, and safe to repeat. It
+// runs before lifecycle effects where possible and again under the existing
+// admission fence immediately before native start. It receives no launch or lock
+// capability; the final check must tolerate the lifecycle-owned hook lock.
+// A nil check retains ordinary create behavior. Historical replays skip it.
+func (e Engine) WithCreateAdmission(check func(context.Context, Repository, Plan) error) Engine {
+	e.createAdmission = check
+	return e
 }
 
 type pageCursor struct {

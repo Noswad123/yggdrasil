@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -52,6 +54,13 @@ func (r gitCreateResult) directCleanupKnown() bool {
 	return r.Started && r.Reaped && !r.Canceled && !r.PipeUncertain && !r.ScopeUncertain && !r.GroupUncertain
 }
 
+// NativeMutationEnvironment returns the native mutation environment for fixed,
+// metadata-only policy probes. Like mutation itself, it rejects inherited GIT_
+// variables and hookbridge context rather than silently scrubbing them.
+func NativeMutationEnvironment() ([]string, error) {
+	return mutationEnvironment()
+}
+
 func mutationEnvironment() ([]string, error) {
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, value := range os.Environ() {
@@ -71,6 +80,49 @@ func runCreateGit(ctx context.Context, repo Repository, plan Plan) gitCreateResu
 	return runCreateGitAdmitted(ctx, repo, plan, nil)
 }
 
+// nativeCreateContext is a cooperative snapshot, not an atomic environment or
+// executable-identity guarantee. Callers must keep process environment and lookup
+// context stable during native creation. Never refresh cmd.Env after assessment:
+// the assessed context must match the already constructed command.
+type nativeCreateContext struct {
+	env     []string
+	gitPath string
+}
+
+func (n nativeCreateContext) check() error {
+	env, err := mutationEnvironment()
+	if err != nil || !slices.Equal(env, n.env) {
+		return ErrOperationConflict
+	}
+	path, err := exec.LookPath("git")
+	if err != nil {
+		return ErrOperationConflict
+	}
+	path, err = filepath.Abs(path)
+	if err != nil || path != n.gitPath {
+		return ErrOperationConflict
+	}
+	return nil
+}
+
+func (n nativeCreateContext) admission(admit func(func() error) error) func(func() error) error {
+	return func(start func() error) error {
+		if err := n.check(); err != nil {
+			return err
+		}
+		guardedStart := func() error {
+			if err := n.check(); err != nil {
+				return err
+			}
+			return start()
+		}
+		if admit != nil {
+			return admit(guardedStart)
+		}
+		return guardedStart()
+	}
+}
+
 func runCreateGitAdmitted(ctx context.Context, repo Repository, plan Plan, admit func(func() error) error) gitCreateResult {
 	var result gitCreateResult
 	if ctx.Err() != nil {
@@ -88,6 +140,13 @@ func runCreateGitAdmitted(ctx context.Context, repo Repository, plan Plan, admit
 		args = append(args, "--", plan.Path, plan.Branch)
 	}
 	cmd := exec.CommandContext(ctx, "git", args...)
+	// Normalize only the comparison path; preserve exec's existing command/path
+	// behavior, including its refusal of unsafe relative PATH lookups.
+	gitPath, err := filepath.Abs(cmd.Path)
+	if err != nil {
+		return gitCreateResult{AdmissionRefused: true}
+	}
+	native := nativeCreateContext{env: slices.Clone(env), gitPath: gitPath}
 	cmd.Dir = repo.SourceDir
 	cmd.Env = env
 	if encoded := hookbridge.Carried(ctx); encoded != "" {
@@ -97,7 +156,7 @@ func runCreateGitAdmitted(ctx context.Context, repo Repository, plan Plan, admit
 	if err != nil {
 		return gitCreateResult{Canceled: ctx.Err() != nil, GroupUncertain: true, CleanupSettled: true}
 	}
-	return runCreateCommandInGroup(ctx, cmd, admit, nil, g)
+	return runCreateCommandInGroup(ctx, cmd, native.admission(admit), nil, g)
 }
 
 // The command must have been constructed with CommandContext(ctx). Passing real

@@ -22,6 +22,29 @@ data-root and state-root overrides are refused as JSON before profile/store acce
 the profile is the single explicit root selection for this local review.
 This is code availability, not an installed/qualified end-to-end Mac command.
 
+### Separate read-only readiness interface
+
+`ygg handoff start --check-readiness --profile FILE --machine ALIAS --plan-file FILE [--json]`
+is a distinct Mac arm64-only local sample, requiring an updated installed binary.
+It accepts the complete saved preview, not confirmation/quiescence, branch/base,
+operation-ID, interactive or execution flags. It regenerates and compares the full
+preview with the pinned base, repeats local admission and samples existing private
+`0700` operation storage, positive physical APFS/HFS proof and at least 2 GiB free.
+It never calls `Begin`, creates directories, acquires hook fences, applies lifecycle
+plans, captures source, publishes payloads or contacts SSH.
+
+Its always-JSON envelope is `ygg.handoff.start-readiness-cli.v1` (version 1), with
+`result`, not `plan`/`local_start`. The `ygg.handoff.start-readiness.v1` result binds
+`operation_id`/`plan_digest`; success is `local_checks_passed`, with
+`local_checks: "sample"` and both `remote_send`/`source_apply` set to
+`qualification_blocked`. Refusal has a null result and classified error, optionally
+structured `ReadinessIssue` details. Configuration origins/keys are sanitized and
+redacted; values, raw commands and raw stderr are not returned. Local paths may be
+included. This is not `local_ready`, consent, reservation or native qualification.
+Both Send and Apply fixed gates remain closed; destination native qualification
+remains unrun. The [readiness guide](../guides/handoff-readiness.md) owns operator
+steps, the illustrative unrun Mac command and stale-preview handling.
+
 ## Closed external profile
 
 The external selection contract is `ygg.handoff.profile.v2`, integer version 2;
@@ -102,8 +125,9 @@ The planner:
 2. Uses existing lifecycle discovery to bind repository/common Git directory and
    selected physical checkout reference; refuses bare/prunable/unavailable sources.
 3. Refuses grafts/replacement refs, unsupported index flags, gitlinks/submodules,
-   clean/process filter configurations and filter attributes before status can
-   invoke conversions or enter a nested submodule configuration domain.
+   unsupported native configuration and conversion attributes before status can
+   invoke conversions or enter a nested submodule configuration domain. Configured
+   inactive drivers alone are not a refusal; whole-checkout admission below applies.
 4. Checks native Git cleanliness for tracked/staged/ordinary untracked changes;
    no stash/reset/index refresh or hidden dirty baseline is created.
 5. Resolves the requested base to an exact commit, reads committed tree metadata
@@ -113,12 +137,26 @@ The planner:
 7. Rechecks identity/inventory, cleanliness, HEAD, ref resolution and declared-tree
    digest, then freezes full local plan/evidence and digest. CLI rechecks the profile.
 
-Git probes use fixed argument vectors, optional locks off, hooks/fsmonitor off,
-inherited Git controls scrubbed, no lazy fetch and no system/global Git config.
-Global attributes are outside this read scope. Repository-local clean/process
-programs and attribute-file overrides are **refused**, not disabled to obtain a
-different cleanliness certificate. Working and cached filter attributes for all
-tracked paths—including unselected files—must have no active filter declaration.
+Guarded Git read probes use fixed argument vectors, optional locks off,
+hooks/fsmonitor off, inherited Git controls scrubbed, no lazy fetch and no
+system/global Git config or attributes. That guarded view is **not** the whole
+admission scope: separate fixed native metadata probes retain native configuration
+and default system/global attributes, rejecting inherited Git/hook controls rather
+than silently changing native mutation policy. Configuration names/scopes/origins
+are inspected before and after assessment; command values are not diagnostic input.
+
+Configured LFS/other drivers' clean/smudge/process/required keys are allowed only
+when no `filter` or `working-tree-encoding` attribute is declared (even unset/false)
+across source HEAD, the requested base's **whole commit tree**, and working/cached
+views of the tree/index path union. Guarded working/cached attributes are also
+checked before status. A README-only export selection is not an exemption from
+whole-checkout admission. Includes/conditional includes, worktree configuration,
+repository `info/attributes`, explicit `core.attributesFile`, unknown driver settings
+and unsupported/unknown core contexts fail closed on presence regardless of value.
+No driver is disabled and no global configuration is repaired to obtain a different
+cleanliness certificate or bypass native mutation policy. Native Git must support
+`check-attr --source`; the existing Git 2.31 core minimum does not establish that
+capability, and no automatic installation follows a failed probe.
 Configurations/writers must cooperate and stay stable; this is not a native-code
 sandbox or universal hard-I/O deadline guarantee.
 
@@ -176,13 +214,25 @@ The requested base is now the reviewed pinned commit, not a newly resolved symbo
 ref. Source HEAD/inventory/identity and all remaining intent must still agree.
 
 The first local slice deliberately refuses rather than suppresses checkout helpers:
-effective filter, hook, fsmonitor, attributes/include and related helper settings;
-inherited Git/hook-bridge controls; ordinary `post-checkout`, `reference-transaction`
+active conversion attributes, hook, fsmonitor, attributes/include and related
+unsupported helper settings (configured inactive drivers may pass the whole-checkout
+assessment above); inherited Git/hook-bridge controls; ordinary `post-checkout`, `reference-transaction`
 and `post-index-change` hooks; managed-hook artifacts; base-tree gitlinks; and any
-existing repository private store. Only config key names are inspected, not private
-values or payloads. Admission repeats before creation and before source capture.
+existing repository private store. Configuration assessment reads names/scopes/origins,
+not private values or payloads. Admission repeats before creation and before source capture.
+The additional metadata-only `Engine.WithCreateAdmission` callback runs before
+lifecycle effects where possible and again immediately before native creation
+inside the existing lifecycle owner/admission and hook fences. Approval, durable
+evidence and hook fences are rechecked after the callback; it cannot relax them.
+Replacement refs and grafts are refused again at this final launch boundary.
+Post-create admission and cleanliness checks precede capture of the new checkout.
 There is no setup, private attachment or host presentation request. These samples
 require cooperative configuration stability; they are not a hostile-writer lock.
+
+Earlier configured-any-filter refusal descriptions belong to the historical first
+slice, not current inactive-driver admission. Existing serialized preview warnings,
+preview/record formats and digest contracts remain unchanged; do not edit a saved
+plan to reconcile historical wording. Stale plans require a fresh complete preview.
 
 The operation root must be pre-existing, physical, effective-user-owned `0700`,
 outside the source/Git/lifecycle roots, with at least2GiB currently free. The shared
