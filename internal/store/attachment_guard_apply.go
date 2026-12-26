@@ -116,6 +116,10 @@ func (l *attachmentLock) release() error {
 }
 
 func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentConsent) (result AttachmentResult, resultErr error) {
+	return s.attach(target, dataRoot, expected, nil)
+}
+
+func (s *AttachmentSession) attach(target, dataRoot string, expected AttachmentConsent, reviewed *reviewedAttachExecution) (result AttachmentResult, resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	result.Outcome, result.ReleaseHealthy = "failed", true
@@ -135,6 +139,11 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 	}
 	if !expected.Initialized {
 		return result, ErrAttachmentBlocked
+	}
+	if reviewed != nil {
+		if err = reviewed.check(&s.budget, m); err != nil {
+			return result, err
+		}
 	}
 	var l *attachmentLock
 	release := func() error {
@@ -161,9 +170,23 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 	if err != nil {
 		return result, err
 	}
-	exclude, err := s.budget.excludePlan(m, c.Paths)
-	if err != nil {
-		return result, err
+	var exclude attachmentExclude
+	if reviewed != nil {
+		// Consent and exact old bytes were checked above. Requalify only the
+		// Git-dependent inputs; do not reconstruct the frozen proposal.
+		if err = reviewed.qualifyExclude(m); err != nil {
+			return result, err
+		}
+		exclude = reviewed.e.exclude
+		plan = nil
+		for _, p := range reviewed.e.summary.Paths {
+			plan = append(plan, FileStatus{Path: p.Path, State: p.State})
+		}
+	} else {
+		exclude, err = s.budget.excludePlan(m, c.Paths)
+		if err != nil {
+			return result, err
+		}
 	}
 	// Every effect, including the first parent or exclude, passes this fence.
 	// Git is refreshed outside the private lock. Each short lease uses the same
@@ -186,13 +209,27 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		if fresh.worktree != m.worktree || fresh.common != m.common || fresh.guardAdmin != m.guardAdmin || fresh.guardSourceIdentity != m.guardSourceIdentity {
 			return ErrAttachmentConsentChanged
 		}
-		if _, e = s.validate(fresh, expected); e != nil {
-			return e
+		if reviewed != nil {
+			if e = reviewed.validateFence(&s.budget, fresh); e != nil {
+				return e
+			}
+		} else {
+			if _, e = s.validate(fresh, expected); e != nil {
+				return e
+			}
 		}
 		// Recheck target ownership and conflicts after the fence hook and after
 		// rediscovery, not just against the original all-roots plan.
 		if _, e = fresh.attachPlan(c); e != nil {
 			return e
+		}
+		if reviewed != nil {
+			if e = reviewed.qualifyExclude(fresh); e != nil {
+				return e
+			}
+			if e = reviewed.check(&s.budget, fresh); e != nil {
+				return e
+			}
 		}
 		l, e = s.budget.acquire(fresh, expected)
 		if e != nil {
@@ -222,6 +259,11 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		if id != expected.ConfigIdentity || guardDigest(string(b)) != expected.ConfigDigest {
 			return ErrAttachmentConsentChanged
 		}
+		if reviewed != nil {
+			if e = reviewed.check(&s.budget, fresh); e != nil {
+				return e
+			}
+		}
 		c = lockedConfig
 		return s.budget.spend(0)
 	}
@@ -231,8 +273,14 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		}
 		return s.budget.spend(0)
 	}
+	createdParent := func(path string) error {
+		if reviewed != nil {
+			return reviewed.created(&s.budget, path, "", true)
+		}
+		return nil
+	}
 	if !bytes.Equal(exclude.old, exclude.next) {
-		if err = s.makeParents(filepath.Dir(exclude.path), fence, after, &result); err != nil {
+		if err = s.makeParents(filepath.Dir(exclude.path), fence, after, &result, createdParent); err != nil {
 			return result, err
 		}
 		if exclude.parentIdentity == "" {
@@ -298,6 +346,11 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		if err = os.Rename(tmp, exclude.path); err != nil {
 			return result, err
 		}
+		if reviewed != nil {
+			if err = reviewed.replacedExclude(tempInfo); err != nil {
+				return result, err
+			}
+		}
 		if err = guardSyncDir(filepath.Dir(exclude.path)); err != nil {
 			return result, err
 		}
@@ -326,7 +379,7 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		if m.linked(p) {
 			continue
 		}
-		if err = s.makeParents(filepath.Dir(m.source(p)), fence, after, &result); err != nil {
+		if err = s.makeParents(filepath.Dir(m.source(p)), fence, after, &result, createdParent); err != nil {
 			return result, err
 		}
 		if err = fence("link"); err != nil {
@@ -346,6 +399,11 @@ func (s *AttachmentSession) Attach(target, dataRoot string, expected AttachmentC
 		}
 		result.Changed = true
 		result.LinksCreated++
+		if reviewed != nil {
+			if err = reviewed.created(&s.budget, m.source(p), m.central(p), false); err != nil {
+				return result, err
+			}
+		}
 		if err = guardSyncDir(filepath.Dir(m.source(p))); err != nil {
 			return result, err
 		}
@@ -382,7 +440,7 @@ func guardCleanupTemp(path string, expected os.FileInfo) error {
 	return guardSyncDir(filepath.Dir(path))
 }
 
-func (s *AttachmentSession) makeParents(p string, fence, after func(string) error, result *AttachmentResult) error {
+func (s *AttachmentSession) makeParents(p string, fence, after func(string) error, result *AttachmentResult, created ...func(string) error) error {
 	if err := s.budget.checkPath(p, true, false); err != nil {
 		return err
 	}
@@ -414,6 +472,11 @@ func (s *AttachmentSession) makeParents(p string, fence, after func(string) erro
 			return err
 		}
 		result.Changed = true
+		for _, record := range created {
+			if err := record(missing[i]); err != nil {
+				return err
+			}
+		}
 		if err := guardSyncDir(missing[i]); err != nil {
 			return err
 		}
@@ -431,17 +494,29 @@ type attachmentExclude struct {
 	path, identity, parentIdentity string
 	old, next                      []byte
 	exists                         bool
+	precompose                     bool
+}
+
+// attachmentExcludePath qualifies Git's actual location without constructing a
+// proposal. Callers must run this outside any private-store lease.
+func attachmentExcludePath(m *Manager) (string, error) {
+	b, err := m.sourceGit("rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	if err != nil {
+		return "", err
+	}
+	path := strings.TrimSuffix(string(b), "\n")
+	if path != filepath.Join(m.common, "info", "exclude") && path != filepath.Join(m.guardAdmin, "info", "exclude") {
+		return "", ErrAttachmentBlocked
+	}
+	return path, nil
 }
 
 func (g *guardBudget) excludePlan(m *Manager, paths []string) (attachmentExclude, error) {
 	var plan attachmentExclude
-	b, err := m.sourceGit("rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	var err error
+	plan.path, err = attachmentExcludePath(m)
 	if err != nil {
 		return plan, err
-	}
-	plan.path = strings.TrimSuffix(string(b), "\n")
-	if plan.path != filepath.Join(m.common, "info", "exclude") && plan.path != filepath.Join(m.guardAdmin, "info", "exclude") {
-		return plan, ErrAttachmentBlocked
 	}
 	if err = g.checkPath(plan.path, true, false); err != nil {
 		return plan, err
@@ -467,6 +542,7 @@ func (g *guardBudget) excludePlan(m *Manager, paths []string) (attachmentExclude
 	if err != nil {
 		return plan, err
 	}
+	plan.precompose = precompose
 	plan.next = append([]byte(nil), plan.old...)
 	for _, p := range paths {
 		if err = g.spend(1); err != nil {

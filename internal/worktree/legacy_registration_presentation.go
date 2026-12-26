@@ -15,6 +15,13 @@ func registrationPresentationID(parent string) string {
 }
 
 func qualifyRegistrationPresentation(id string, p hostedOpenParams, parent Receipt, records []Receipt) error {
+	return qualifyRegistrationPresentationContext(context.Background(), id, p, parent, records)
+}
+
+func qualifyRegistrationPresentationContext(ctx context.Context, id string, p hostedOpenParams, parent Receipt, records []Receipt) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if p.RegistrationOrigin == "" {
 		if parent.Intent.Action == registerExistingAction && id == registrationPresentationID(parent.OperationID) {
 			return ErrOperationConflict
@@ -32,6 +39,9 @@ func qualifyRegistrationPresentation(id string, p hostedOpenParams, parent Recei
 	} else {
 		found := false
 		for _, r := range records {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if r.OperationID == p.RetryOfOperationID {
 				previous, err := decodeHostedOpenParams(r.Intent)
 				if err == nil && previous.RegistrationOrigin == p.RegistrationOrigin {
@@ -47,12 +57,22 @@ func qualifyRegistrationPresentation(id string, p hostedOpenParams, parent Recei
 }
 
 func validateRegistrationPresentationRelations(records []Receipt) error {
+	return validateRegistrationPresentationRelationsContext(context.Background(), records)
+}
+
+func validateRegistrationPresentationRelationsContext(ctx context.Context, records []Receipt) error {
 	byID := map[string]Receipt{}
 	successors := map[string]bool{}
 	for _, r := range records {
 		byID[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Intent.Action == registerExistingAction {
 			if child, ok := byID[registrationPresentationID(r.OperationID)]; ok {
 				p, err := decodeHostedOpenParams(child.Intent)
@@ -71,7 +91,10 @@ func validateRegistrationPresentationRelations(records []Receipt) error {
 		if p.RegistrationOrigin == "" {
 			continue
 		}
-		if qualifyRegistrationPresentation(r.OperationID, p, byID[p.ParentOperationID], records) != nil {
+		if err := qualifyRegistrationPresentationContext(ctx, r.OperationID, p, byID[p.ParentOperationID], records); err != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return ErrStateBlocked
 		}
 		if r.Intent.SourceDir != byID[p.ParentOperationID].Intent.SourceDir {

@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"reflect"
@@ -306,21 +307,34 @@ func validateHostedOpenReceipt(r Receipt) error {
 }
 
 func validateHostedOpenRelations(reg RegistryState, records []Receipt) error {
-	if err := validateCreatePresentationRelations(records); err != nil {
+	return validateHostedOpenRelationsContext(context.Background(), reg, records)
+}
+
+func validateHostedOpenRelationsContext(ctx context.Context, reg RegistryState, records []Receipt) error {
+	if err := validateCreatePresentationRelationsContext(ctx, records); err != nil {
 		return err
 	}
-	if err := validateHostedAncestry(records); err != nil {
+	if err := validateHostedAncestryContext(ctx, records); err != nil {
 		return err
 	}
 	parents := make(map[string]Receipt, len(records))
 	entries := make(map[string]CheckoutRegistration, len(reg.Entries))
 	for _, r := range records {
 		parents[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, entry := range reg.Entries {
 		entries[entry.ID] = entry
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Intent.Action != hostedOpenAction {
 			continue
 		}
@@ -330,13 +344,19 @@ func validateHostedOpenRelations(reg RegistryState, records []Receipt) error {
 		}
 		parent, ok := parents[p.ParentOperationID]
 		continuity, continuityErr := hostedParentContinuity(parent)
-		if !ok || continuityErr != nil || continuity != r.HostedOpen.ParentContinuityDigest || !hostedParentReadyWithRetry(parent, p, records) || p.ParentIntentDigest != parent.IntentDigest || p.ParentPlanDigest != parent.Plan.Digest || r.HostedOpen.ParentRevision > parent.Revision || p.RegistryID != reg.ID || p.RegistryID != parent.RegistryID || p.CheckoutID != parent.CheckoutID || p.CheckoutRef != parent.CheckoutRef || !reflect.DeepEqual(r.AttachmentConsent, parent.AttachmentConsent) || r.Intent.DataRoot != parent.Intent.DataRoot || r.Intent.StateRoot != parent.Intent.StateRoot {
+		if !ok || continuityErr != nil || continuity != r.HostedOpen.ParentContinuityDigest || !hostedParentReadyWithRetryContext(ctx, parent, p, records) || p.ParentIntentDigest != parent.IntentDigest || p.ParentPlanDigest != parent.Plan.Digest || r.HostedOpen.ParentRevision > parent.Revision || p.RegistryID != reg.ID || p.RegistryID != parent.RegistryID || p.CheckoutID != parent.CheckoutID || p.CheckoutRef != parent.CheckoutRef || !reflect.DeepEqual(r.AttachmentConsent, parent.AttachmentConsent) || r.Intent.DataRoot != parent.Intent.DataRoot || r.Intent.StateRoot != parent.Intent.StateRoot {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return ErrStateBlocked
 		}
 		if validateHostedLineage(r, p, parents) != nil {
 			return ErrStateBlocked
 		}
-		if qualifyRegistrationPresentation(r.OperationID, p, parent, records) != nil {
+		if err := qualifyRegistrationPresentationContext(ctx, r.OperationID, p, parent, records); err != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return ErrStateBlocked
 		}
 		entry, ok := entries[p.CheckoutID]

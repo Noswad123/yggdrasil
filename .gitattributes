@@ -1,0 +1,14 @@
+# Unified patches contain significant context prefixes and blank context lines.
+third_party/patches/lazygit/*.patch -whitespace
+
+# Preserve these pinned upstream documents and whitespace-sensitive test fixtures
+# byte-for-byte. Local Go changes are checked separately by gofumpt and lint.
+third_party/lazygit/demo/README.md -whitespace
+third_party/lazygit/docs-master/dev/Codebase_Guide.md -whitespace
+third_party/lazygit/docs-master/dev/Find_Base_Commit_For_Fixup_Design.md -whitespace
+third_party/lazygit/docs/dev/Codebase_Guide.md -whitespace
+third_party/lazygit/docs/dev/Find_Base_Commit_For_Fixup_Design.md -whitespace
+third_party/lazygit/pkg/gocui/CONTRIBUTING.md -whitespace
+# This fixture also contains intentional literal seven-character conflict markers.
+third_party/lazygit/pkg/gui/mergeconflicts/state_test.go -whitespace conflict-marker-size=32
+third_party/lazygit/test/README.md -whitespace

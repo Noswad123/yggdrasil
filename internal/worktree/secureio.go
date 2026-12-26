@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -222,6 +223,19 @@ func (o *Owner) receiptFiles() ([]StateFileInfo, error) {
 }
 
 func namespaceReceiptFiles(ns Namespace) ([]StateFileInfo, error) {
+	return namespaceReceiptFilesContext(context.Background(), ns)
+}
+
+func namespaceReceiptFilesContext(ctx context.Context, ns Namespace) ([]StateFileInfo, error) {
+	return namespaceReceiptFilesUsing(ctx, ns, readPrivateFile)
+}
+
+// The reader is per-call so tests can cancel at an exact read boundary without
+// global hooks or timing races. Production always uses readPrivateFile.
+func namespaceReceiptFilesUsing(ctx context.Context, ns Namespace, read func(string, int64) (StateFile, error)) ([]StateFileInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	ancestors, err := captureAncestors(ns.Root, ns.CommonDir)
 	if err != nil || namespaceScope(ns) != nil {
 		return nil, ErrStateBlocked
@@ -241,9 +255,25 @@ func namespaceReceiptFiles(ns Namespace) ([]StateFileInfo, error) {
 		_ = f.Close()
 		return nil, ErrStateBlocked
 	}
-	entries, readErr := f.ReadDir(MaxReceiptRecords + 2)
-	closeErr := f.Close()
-	if readErr != nil && readErr != io.EOF || closeErr != nil {
+	defer f.Close()
+	var entries []os.DirEntry
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, readErr := f.ReadDir(32)
+		entries = append(entries, batch...)
+		if len(entries) > MaxReceiptRecords+1 {
+			return nil, ErrCapacityExceeded
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return nil, ErrStateBlocked
+		}
+	}
+	if err := f.Close(); err != nil {
 		return nil, ErrStateBlocked
 	}
 	if len(entries) > MaxReceiptRecords+1 {
@@ -251,13 +281,19 @@ func namespaceReceiptFiles(ns Namespace) ([]StateFileInfo, error) {
 	}
 	result := make([]StateFileInfo, 0, len(entries))
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		name := entry.Name()
 		if name == "checkouts.json" {
 			file, err := readNamespaceRegistry(ns)
 			if err != nil {
 				return nil, ErrStateBlocked
 			}
-			if _, err := decodeRegistry(ns, file); err != nil {
+			if _, err := decodeRegistryContext(ctx, ns, file); err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			continue
@@ -265,7 +301,10 @@ func namespaceReceiptFiles(ns Namespace) ([]StateFileInfo, error) {
 		if !strings.HasSuffix(name, ".json") || !uuidPattern.MatchString(strings.TrimSuffix(name, ".json")) {
 			return nil, ErrStateBlocked
 		}
-		file, err := readPrivateFile(filepath.Join(dir, name), MaxReceiptBytes)
+		file, err := read(filepath.Join(dir, name), MaxReceiptBytes)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if err != nil {
 			return nil, ErrStateBlocked
 		}
@@ -274,10 +313,16 @@ func namespaceReceiptFiles(ns Namespace) ([]StateFileInfo, error) {
 			return nil, ErrCapacityExceeded
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if namespaceScope(ns) != nil || validateAncestors(ancestors) != nil {
 		return nil, ErrStateBlocked
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 

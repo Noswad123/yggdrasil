@@ -1,5 +1,16 @@
 # Yggdrasil documentation
 
+- [Guides](guides/index.md) · [Architecture](architecture/index.md) · [Operations](operations/index.md)
+
+- [Git UI preview](guides/git-ui.md): launch the development lazygit-derived UI;
+  native listing/switching, selected details/private-path status and reviewed
+  create/remove/Initialize/Attach/single-file Track and placement/label Settings,
+  without existing config import.
+- [Native Git UI architecture](architecture/git-ui.md): typed backend, source/selection
+  guards, bounded metadata-only details, one-shot review/Apply ownership, isolated
+  configuration and raw mutation denial.
+- [Upstream maintenance and validation](operations/lazygit-source.md): pinned module
+  provenance, patch replay and explicit root/nested-module checks.
 - [Architecture and interfaces](architecture/index.md): current contracts and boundaries.
 - [Standalone worktree UI](architecture/worktree-ui.md): compact human-first browser,
   Catppuccin Mocha, Vim-like Normal/Insert controls, explicit create/remove and
@@ -21,6 +32,12 @@
 - [Leftover recovery](architecture/worktree-leftover-recovery.md): reviewed remove
   mode for settled-create provenance, joined recovery proof and retained uncertainty.
 - [Attachment hooks](hooks.md): existing opt-in attachment, original-hook preservation and recovery.
+
+The combined development branch requires Go 1.27. The checkpoint evidence and
+minimum-Go-1.23 statements below describe the earlier worktree-only source, not
+this branch's minimum or qualification. Exact slice validation lives in ARC-0087
+and its ARC-0083/0084/0085 implementation tickets; ARC-0085 owns native create/remove
+evidence, and ARC-0086 records the bounded combined Linux qualification.
 
 The root [README](../README.md) documents private-file sharing and installation.
 The existing hook guide retains its current path; this change does not reorganize it.

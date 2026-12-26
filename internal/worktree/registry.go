@@ -57,6 +57,13 @@ func NewRegistry(o *Owner) *Registry {
 // decodeRegistry is deliberately pure: operations enumeration must not recurse
 // through receipt back-reference validation.
 func decodeRegistry(ns Namespace, file StateFile) (RegistryState, error) {
+	return decodeRegistryContext(context.Background(), ns, file)
+}
+
+func decodeRegistryContext(ctx context.Context, ns Namespace, file StateFile) (RegistryState, error) {
+	if err := ctx.Err(); err != nil {
+		return RegistryState{}, err
+	}
 	var s RegistryState
 	if len(file.Data) > MaxRegistryBytes || strictJSON(file.Data, &s) != nil || (s.Version != 1 && s.Version != 2) || s.NamespaceID != ns.ID || s.RepoID != ns.RepoID || !uuidPattern.MatchString(s.ID) || s.Revision == 0 || s.Entries == nil || len(s.Entries) > MaxRegistryEntries {
 		return RegistryState{}, ErrStateBlocked
@@ -68,6 +75,9 @@ func decodeRegistry(ns Namespace, file StateFile) (RegistryState, error) {
 		return RegistryState{}, ErrStateBlocked
 	}
 	for i, entry := range fields.Entries {
+		if err := ctx.Err(); err != nil {
+			return RegistryState{}, err
+		}
 		adopted := s.Entries[i].OriginKind == registerExistingAction
 		if adopted && (s.Version != 2 || len(entry) != 8 || entry["creation_operation_id"] != nil || entry["registration_operation_id"] == nil) || !adopted && (len(entry) != 7 || entry["creation_operation_id"] == nil || entry["registration_operation_id"] != nil || entry["origin_kind"] != nil) {
 			return RegistryState{}, ErrStateBlocked
@@ -75,6 +85,9 @@ func decodeRegistry(ns Namespace, file StateFile) (RegistryState, error) {
 	}
 	ids, ops, refs, paths := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, entry := range s.Entries {
+		if err := ctx.Err(); err != nil {
+			return RegistryState{}, err
+		}
 		origin := checkoutOriginOperationID(entry)
 		if !uuidPattern.MatchString(entry.ID) || !uuidPattern.MatchString(origin) || !validPathInput(entry.Path) || filepath.Clean(entry.Path) != entry.Path || !validToken(entry.CheckoutRef, 256) || (entry.Branch == "" && entry.OriginKind != registerExistingAction || entry.Branch != "" && !branchSyntax(entry.Branch)) || len(entry.Branch) > MaxPathBytes || !validOID(entry.Head) || ids[entry.ID] || ops[origin] || refs[entry.CheckoutRef] || (!entry.Retired && paths[entry.Path]) {
 			return RegistryState{}, ErrStateBlocked
@@ -90,18 +103,37 @@ func decodeRegistry(ns Namespace, file StateFile) (RegistryState, error) {
 // readRegistryScope bounds and validates all retained evidence, including legacy
 // receipts. stamp includes physical identities as well as bytes for read fences.
 func readRegistryScope(ns Namespace) (RegistryState, StateFile, []Receipt, string, error) {
+	return readRegistryScopeContext(context.Background(), ns)
+}
+
+func readRegistryScopeContext(ctx context.Context, ns Namespace) (RegistryState, StateFile, []Receipt, string, error) {
+	return readRegistryScopeUsing(ctx, ns, readNamespaceReceipt)
+}
+
+// A per-call reader permits deterministic cancellation tests; it is never
+// retained by the namespace or shared with another observation.
+func readRegistryScopeUsing(ctx context.Context, ns Namespace, read func(Namespace, string) (StateFile, error)) (RegistryState, StateFile, []Receipt, string, error) {
 	s := RegistryState{Version: 1, NamespaceID: ns.ID, RepoID: ns.RepoID, Entries: []CheckoutRegistration{}}
+	if err := ctx.Err(); err != nil {
+		return s, StateFile{}, nil, "", err
+	}
 	file, err := readNamespaceRegistry(ns)
+	if err := ctx.Err(); err != nil {
+		return s, file, nil, "", err
+	}
 	if err != nil && err != ErrOperationNotFound {
 		return s, file, nil, "", err
 	}
 	if err == nil {
-		s, err = decodeRegistry(ns, file)
+		s, err = decodeRegistryContext(ctx, ns, file)
 		if err != nil {
 			return s, file, nil, "", err
 		}
 	}
-	files, err := namespaceReceiptFiles(ns)
+	if err := ctx.Err(); err != nil {
+		return s, file, nil, "", err
+	}
+	files, err := namespaceReceiptFilesContext(ctx, ns)
 	if err != nil {
 		return s, file, nil, "", err
 	}
@@ -112,12 +144,21 @@ func readRegistryScope(ns Namespace) (RegistryState, StateFile, []Receipt, strin
 	byOperation := make(map[string]Receipt, len(files))
 	proposals := map[string]string{}
 	for _, info := range files {
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
 		id := strings.TrimSuffix(info.Name, ".json")
-		f, err := readNamespaceReceipt(ns, id)
+		f, err := read(ns, id)
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
 		if err != nil {
 			return s, file, nil, "", ErrStateBlocked
 		}
 		record, err := decodeReceipt(ns, id, f)
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
 		if err != nil || ((record.RegistryID != "" || record.CheckoutID != "") && (s.ID == "" || record.RegistryID != s.ID)) {
 			return s, file, nil, "", ErrStateBlocked
 		}
@@ -134,6 +175,9 @@ func readRegistryScope(ns Namespace) (RegistryState, StateFile, []Receipt, strin
 	}
 	byID := make(map[string]CheckoutRegistration, len(s.Entries))
 	for _, entry := range s.Entries {
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
 		record, ok := byOperation[checkoutOriginOperationID(entry)]
 		originValid := record.Intent.Action == "create" && entry.OriginKind == "" && (record.Phases.Git.State == "unknown" || record.Phases.Git.State == "succeeded")
 		if entry.OriginKind == registerExistingAction {
@@ -145,6 +189,9 @@ func readRegistryScope(ns Namespace) (RegistryState, StateFile, []Receipt, strin
 		byID[entry.ID] = entry
 	}
 	for _, record := range records {
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
 		if record.CheckoutID != "" {
 			entry, ok := byID[record.CheckoutID]
 			if !ok || checkoutOriginOperationID(entry) != record.OperationID || entry.CheckoutRef != record.CheckoutRef {
@@ -152,17 +199,22 @@ func readRegistryScope(ns Namespace) (RegistryState, StateFile, []Receipt, strin
 			}
 		}
 	}
-	if err := validateAttachmentRetryRelations(s, records); err != nil {
-		return s, file, nil, "", err
-	}
-	if err := validateRemovalRelations(s, records); err != nil {
-		return s, file, nil, "", err
-	}
-	if err := validateHostedOpenRelations(s, records); err != nil {
-		return s, file, nil, "", err
-	}
-	if err := validateRegistrationPresentationRelations(records); err != nil {
-		return s, file, nil, "", err
+	for _, validate := range []func() error{
+		func() error { return validateAttachmentRetryRelationsContext(ctx, s, records) },
+		func() error { return validateRemovalRelationsContext(ctx, s, records) },
+		func() error { return validateHostedOpenRelationsContext(ctx, s, records) },
+		func() error { return validateRegistrationPresentationRelationsContext(ctx, records) },
+	} {
+		if err := ctx.Err(); err != nil {
+			return s, file, nil, "", err
+		}
+		err := validate()
+		if canceled := ctx.Err(); canceled != nil {
+			return s, file, nil, "", canceled
+		}
+		if err != nil {
+			return s, file, nil, "", err
+		}
 	}
 	return s, file, records, hex.EncodeToString(h.Sum(nil)), nil
 }
@@ -403,7 +455,10 @@ func ObserveRegistry(ctx context.Context, e Engine, source string) (RegistryStat
 		if err != nil {
 			return RegistryState{}, err
 		}
-		_, _, _, first, firstErr := readRegistryScope(ns)
+		_, _, _, first, firstErr := readRegistryScopeContext(ctx, ns)
+		if err := ctx.Err(); err != nil {
+			return RegistryState{}, err
+		}
 		again, err := ObserveNamespace(ctx, e, source)
 		if err != nil {
 			return RegistryState{}, err
@@ -411,7 +466,10 @@ func ObserveRegistry(ctx context.Context, e Engine, source string) (RegistryStat
 		if again != ns {
 			return RegistryState{}, ErrStateBlocked
 		}
-		s, _, _, second, secondErr := readRegistryScope(ns)
+		s, _, _, second, secondErr := readRegistryScopeContext(ctx, ns)
+		if err := ctx.Err(); err != nil {
+			return RegistryState{}, err
+		}
 		final, err := ObserveNamespace(ctx, e, source)
 		if err != nil {
 			return RegistryState{}, err

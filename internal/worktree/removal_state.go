@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"os"
@@ -191,15 +192,28 @@ func removalEntryMatches(r, parent Receipt, reg RegistryState, entry CheckoutReg
 }
 
 func validateRemovalRelations(reg RegistryState, records []Receipt) error {
+	return validateRemovalRelationsContext(context.Background(), reg, records)
+}
+
+func validateRemovalRelationsContext(ctx context.Context, reg RegistryState, records []Receipt) error {
 	parents := make(map[string]Receipt, len(records))
 	entries := make(map[string]CheckoutRegistration, len(reg.Entries))
 	for _, r := range records {
 		parents[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, entry := range reg.Entries {
 		entries[entry.ID] = entry
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Removal == nil {
 			continue
 		}
@@ -215,7 +229,7 @@ func validateRemovalRelations(reg RegistryState, records []Receipt) error {
 			return ErrStateBlocked
 		}
 	}
-	return validateLeftoverRecoveryRelations(reg, records)
+	return validateLeftoverRecoveryRelationsContext(ctx, reg, records)
 }
 
 // The caller holds owner.mu throughout admission, publication and execution.

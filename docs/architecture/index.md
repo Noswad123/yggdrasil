@@ -1,5 +1,7 @@
 # Architecture and interfaces
 
+- [Native Git UI integration](git-ui.md): pinned lazygit-derived frontend, root-owned
+  Engine adapter, identity-checked switch, reviewed lifecycle and embedded host policy.
 - [Standalone worktree UI](worktree-ui.md): pure interaction model, terminal driver,
   native saved-plan client, explicit create/remove and attachment/observe Recovery
   review, local Settings, independent outcome evidence and joined shutdown; no host provider.

@@ -38,6 +38,13 @@ func validCreatePresentationChoices(p *PresentationParams) bool {
 }
 
 func qualifyCreatePresentationOrigin(id string, p hostedOpenParams, parent Receipt, records []Receipt) error {
+	return qualifyCreatePresentationOriginContext(context.Background(), id, p, parent, records)
+}
+
+func qualifyCreatePresentationOriginContext(ctx context.Context, id string, p hostedOpenParams, parent Receipt, records []Receipt) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	stageID := createPresentationID(parent.OperationID)
 	if p.CreateOrigin == nil {
 		if combinedCreate(parent) && (id == stageID || p.Public == nil && p.RetryOfOperationID == "") {
@@ -54,6 +61,9 @@ func qualifyCreatePresentationOrigin(id string, p hostedOpenParams, parent Recei
 		return ErrOperationConflict
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.OperationID == stageID && o.AdmissionOperationID != stageID {
 			return ErrOperationConflict // Never-admitted recovery needs positive ledger absence.
 		}
@@ -72,12 +82,22 @@ func qualifyCreatePresentationOrigin(id string, p hostedOpenParams, parent Recei
 }
 
 func validateCreatePresentationRelations(records []Receipt) error {
+	return validateCreatePresentationRelationsContext(context.Background(), records)
+}
+
+func validateCreatePresentationRelationsContext(ctx context.Context, records []Receipt) error {
 	byID := make(map[string]Receipt, len(records))
 	successors := make(map[string]string)
 	for _, r := range records {
 		byID[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if combinedCreate(r) {
 			if child, ok := byID[createPresentationID(r.OperationID)]; ok {
 				p, err := decodeHostedOpenParams(child.Intent)
@@ -90,7 +110,13 @@ func validateCreatePresentationRelations(records []Receipt) error {
 			continue
 		}
 		p, err := decodeHostedOpenParams(r.Intent)
-		if err != nil || qualifyCreatePresentationOrigin(r.OperationID, p, byID[p.ParentOperationID], records) != nil {
+		if err != nil {
+			return ErrStateBlocked
+		}
+		if err := qualifyCreatePresentationOriginContext(ctx, r.OperationID, p, byID[p.ParentOperationID], records); err != nil {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return ErrStateBlocked
 		}
 		if p.CreateOrigin != nil && r.Intent.SourceDir != byID[p.ParentOperationID].Intent.SourceDir {

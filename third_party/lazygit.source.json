@@ -1,0 +1,14 @@
+{
+  "repository": "https://github.com/jesseduffield/lazygit",
+  "module": "github.com/jesseduffield/lazygit",
+  "version": "v0.68.0",
+  "commit": "3cabfd90fd2eef7dac055785277f80218f880cd4",
+  "tag_object": "f8291dedb0e54e142c2853c31eef30d3ae2122c4",
+  "module_sum": "h1:RQ6nNws0ufqvdiS5F61CVWsFLEIVwehLWCDaGAevFYE=",
+  "go_mod_sum": "h1:hPTXnnIrtR0tU56KEtOx1eQNB7gn9OpwEfFUL6+BTY8=",
+  "archive_sha256": "70c15ee248b3f2e2f6c6ac1b06adb1b74d263168d4059cccffae2932bdd5e13d",
+  "artifact": "Go module zip, not a full Git-tree export",
+  "destination": "third_party/lazygit",
+  "normalization": "Strip module@version prefix; regular files only; normalize modes to 0644 or 0755, retaining executable bits. No source exclusions.",
+  "patches": ["third_party/patches/lazygit/0001-yggdrasil-native-embedding.patch"]
+}

@@ -3,6 +3,26 @@
 
 Shared private files and folders with local history for Git worktrees.
 
+## Experimental native Git UI
+
+In this development branch, **`ygg` opens the Git UI for the current directory**
+(or use `ygg -C /path/to/repo`). `ygg git ui` remains an explicit equivalent;
+`ygg help` and `ygg --help` show command help. The UI uses the pinned lazygit v0.68.0 TUI
+with native Yggdrasil worktree listing, identity-checked switching, selected-checkout
+details/private-path status, reviewed create/remove/Initialize/Attach/single-file Track,
+and placement/label Settings from the Worktrees panel.
+New/existing local branches and protected
+registered-target removal are supported; raw/ref-menu mutations and detachment
+remain unavailable. Ordinary Git panels remain available.
+The existing CLI and `ygg worktree ui` remain separate supported entry points.
+
+This remains a development preview, not a full feature-parity or cross-platform
+release claim. Building does not install it.
+See the [preview guide](docs/guides/git-ui.md), [integration architecture](docs/architecture/git-ui.md),
+and [upstream maintenance](docs/operations/lazygit-source.md). No teaching features
+or Kitsune resource API are introduced. Historical checkpoint statements below refer
+to the earlier worktree-only source; this branch deliberately requires Go 1.27.
+
 ## Overview
 
 **Status: initial Go CLI implemented.** Yggdrasil imports explicitly selected,
@@ -110,9 +130,12 @@ runtime selection remain application-owned. Yggdrasil does not start services.
 ## Requirements and installation
 
 - macOS or Linux; Windows is not supported.
-- Go 1.23+.
-- Git 2.31+ on `PATH` (discovery uses `--path-format=absolute`).
+- Go 1.27+ for this combined development binary.
+- Git 2.31+ on `PATH` for the existing CLI; the experimental Git UI requires 2.32+.
 - Make for the build/install targets below.
+
+`make check` also uses Just for the carried upstream unit suite and Python 3 for
+source/patch maintenance. See the [validation runbook](docs/operations/lazygit-source.md#validation).
 
 From the Yggdrasil source directory:
 

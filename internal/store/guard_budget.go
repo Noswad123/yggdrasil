@@ -33,8 +33,11 @@ const (
 type guardBudget struct {
 	ctx           context.Context
 	nodes, output int
-	err           error
-	allowManaged  *ManagedHookBinding
+	// Zero preserves the legacy cap. Positive internal limits must remain
+	// finite and no larger than the reviewed execution contract.
+	nodeLimit    int
+	err          error
+	allowManaged *ManagedHookBinding
 }
 
 func (g *guardBudget) spend(n int) error {
@@ -44,7 +47,11 @@ func (g *guardBudget) spend(n int) error {
 	if g.err != nil {
 		return g.err
 	}
-	if n < 0 || n > guardNodes-g.nodes {
+	limit := g.nodeLimit
+	if limit == 0 {
+		limit = guardNodes
+	}
+	if limit < 1 || limit > reviewedAttachApplyNodes || g.nodes < 0 || g.nodes > limit || n < 0 || n > limit-g.nodes {
 		g.err = ErrAttachmentLimit
 		return g.err
 	}
