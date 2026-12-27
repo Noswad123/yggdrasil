@@ -93,6 +93,11 @@ func TestReadinessPublicationFailuresRemainExplicit(t *testing.T) {
 
 func TestPayloadDirectoryIdentityRechecked(t *testing.T) {
 	dir := t.TempDir()
+	// Production child directories are created only beneath private payload
+	// storage. Make that invariant explicit instead of relying on TempDir mode.
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
 	parent, err := os.Open(dir)
 	if err != nil {
 		t.Fatal(err)

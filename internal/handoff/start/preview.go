@@ -58,8 +58,21 @@ func preview(ctx context.Context, p Profile, args Args) (PreviewPlan, error) {
 
 // Private deterministic drift seam, never supplied by a profile or public caller.
 func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint func()) (PreviewPlan, error) {
+	return previewVersioned(ctx, p, args, PreviewVersionV2, checkpoint)
+}
+
+// Historical v1 reviews retain their original encoding and effects. Only fresh
+// v2 previews may authorize operation-root preparation.
+func refreshPreview(ctx context.Context, p Profile, plan PreviewPlan) (PreviewPlan, error) {
+	return previewVersioned(ctx, p, Args{OperationID: plan.OperationID, Branch: plan.Worktree.Branch, Base: plan.Source.BaseCommit}, plan.Version, nil)
+}
+
+func previewVersioned(ctx context.Context, p Profile, args Args, version int, checkpoint func()) (PreviewPlan, error) {
 	if err := validateInputs(ctx, p, args); err != nil {
 		return PreviewPlan{}, err
+	}
+	if version != Version && version != PreviewVersionV2 {
+		return PreviewPlan{}, ErrRequest
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -131,6 +144,13 @@ func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint
 	if lifecycle.Action != "create" || lifecycle.OperationID != args.OperationID || lifecycle.SourceDir != p.SourceDir || lifecycle.RepoID != initial.Repository.ID || lifecycle.BaseCommit != base || lifecycle.Branch != args.Branch || lifecycle.BranchMode != "new" || lifecycle.Path != target || lifecycle.Digest == "" || len(lifecycle.Evidence) == 0 {
 		return PreviewPlan{}, ErrLifecycle
 	}
+	var rootEffect *RootCreationEffect
+	if version == PreviewVersionV2 {
+		rootEffect, err = observeOperationRoot(ctx, p, initial.Repository)
+		if err != nil {
+			return PreviewPlan{}, err
+		}
+	}
 	if checkpoint != nil {
 		checkpoint()
 	}
@@ -165,6 +185,15 @@ func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint
 	if err != nil || currentTree != treeDigest {
 		return PreviewPlan{}, ErrStale
 	}
+	if version == PreviewVersionV2 {
+		held, err := holdOperationRoot(ctx, p, fresh.Repository, rootEffect)
+		if err != nil {
+			return PreviewPlan{}, err
+		}
+		if err := held.Close(); err != nil {
+			return PreviewPlan{}, err
+		}
+	}
 	result := PreviewPlan{Contract: PreviewContract, Version: Version, Disposition: "preview_only", OperationID: args.OperationID,
 		ProfileID: p.ID, ProfileRevision: p.Revision, ProfileDigest: profileDigest, PolicyDigest: policyDigest,
 		Source:        SourceProof{RepoID: initial.Repository.ID, SourceDir: p.SourceDir, CheckoutRef: source.CheckoutRef, InventoryRevision: initial.Revision, Head: head, BaseCommit: base, TreeDigest: treeDigest},
@@ -174,6 +203,10 @@ func previewWithCheckpoint(ctx context.Context, p Profile, args Args, checkpoint
 			"Git committed metadata is not captured checkout bytes; filters/platform behavior require later actual-byte verification.",
 			"Lifecycle preview can read operational registry/receipt/preferences metadata; repository-local Git config is not a sandbox.",
 			"Future Git creation may run configured hooks/filters and private attachment is a separate consent stage."}}
+	if version == PreviewVersionV2 {
+		result.Contract, result.Version, result.RootCreation = PreviewContractV2, PreviewVersionV2, rootEffect
+		result.Warnings = append(result.Warnings, "Confirmed local execution also creates exactly the missing private operation-storage directories listed in root_creation_effect; preview and readiness create nothing.")
+	}
 	// Freeze all nested slices/raw evidence returned by the lifecycle adapter.
 	encoded, err := json.Marshal(result)
 	if err != nil || len(encoded) > MaxPreviewBytes {

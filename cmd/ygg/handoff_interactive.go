@@ -24,9 +24,9 @@ const handoffInteractiveHelp = `Usage:
 ygg handoff start --interactive --profile FILE --machine ALIAS --branch BRANCH [--base REF] --transport-config SENDCFG [--operation-id UUID] [--attempt-id UUID]
 ygg handoff collect --interactive --remote --profile FILE --machine ALIAS --operation-id UUID --local-ready-file READY --policy-file POLICY --workspace-receipt-file RECEIPT --send-review-file SENDREVIEW --transport-config COLLECTCFG --recovery-root ROOT [--capture-id UUID]
 Each effect requires a fresh exact reply on the controlling TTY, never stdin.
-Local Start creates only a reviewed worktree and private payload; private attachments are unsupported.
+Local Start creates only reviewed operation-storage directories, a Git worktree and a private payload; private attachments are unsupported.
 SSH metadata review is separate from source export/capture. Trusted SSH config hooks may execute.
-Existing physical private storage is required; nothing is installed or repaired.
+V2 Start plans may create their exact reviewed missing operation-storage chain. Other storage prerequisites remain native; nothing is installed or repaired.
 Send and source Apply remain qualification-blocked. No flag enables qualification.
 Earlier successful results are retained on later failure, never rolled back or replayed.
 One bounded metadata-only JSON result is emitted. local_ready and collect_result contain standard successful CLI envelopes for explicit extraction; no files are automatically saved.`
@@ -327,7 +327,7 @@ func runHandoffInteractive(args []string, out, diagnostic io.Writer, deps handof
 			return fail(err)
 		}
 		if _, ok := consent(handoffInteractivePrompt{Stage: "Local Start", Digest: plan.Digest, Review: plan, Quiescent: true,
-			Effects: "Create the exact reviewed Git worktree and private retained payload. Git hooks/filters are trusted configuration; helper/private attachments are unsupported and refused by SDK. No SSH or remote creation. Pre-existing private operation/lifecycle storage required."}); !ok {
+			Effects: "Create exactly the operation-storage directories listed in a v2 root_creation_effect, the reviewed Git worktree and private retained payload. Legacy v1 plans cannot create storage. Checkout processing must remain inactive; private attachments are unsupported and refused by SDK. No SSH, remote creation or permission repair; other lifecycle prerequisites remain native."}); !ok {
 			return decline()
 		}
 		current, _, err := recheck()

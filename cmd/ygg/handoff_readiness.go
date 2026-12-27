@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"syscall"
 	"time"
@@ -131,7 +132,13 @@ func runHandoffReadiness(args []string, stdout, stderr io.Writer, check func(con
 	if err != nil || finalDigest != digest {
 		return fail(start.ErrStale)
 	}
-	if result.Contract != "ygg.handoff.start-readiness.v1" || result.Disposition != "local_checks_passed" || result.OperationID != plan.OperationID || result.PlanDigest != plan.Digest || result.LocalChecks != "sample" || result.RemoteSend != "qualification_blocked" || result.SourceApply != "qualification_blocked" {
+	wantContract := "ygg.handoff.start-readiness.v1"
+	storageMatches := result.OperationStorage == nil
+	if plan.RootCreation != nil {
+		wantContract = "ygg.handoff.start-readiness.v2"
+		storageMatches = result.OperationStorage != nil && result.OperationStorage.Disposition == plan.RootCreation.Disposition && reflect.DeepEqual(result.OperationStorage.Create, plan.RootCreation.Create)
+	}
+	if result.Contract != wantContract || !storageMatches || result.Disposition != "local_checks_passed" || result.OperationID != plan.OperationID || result.PlanDigest != plan.Digest || result.LocalChecks != "sample" || result.RemoteSend != "qualification_blocked" || result.SourceApply != "qualification_blocked" {
 		return fail(start.ErrRequest)
 	}
 	response.Result = &result

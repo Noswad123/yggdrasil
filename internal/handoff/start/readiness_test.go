@@ -20,7 +20,7 @@ func TestReadinessReadOnlyWithoutApproval(t *testing.T) {
 	before := fixtureGit(t, p.SourceDir, "worktree", "list", "--porcelain")
 	for i := 0; i < 2; i++ {
 		result, err := checkReadiness(context.Background(), p, plan, deps)
-		if err != nil || result.Contract != "ygg.handoff.start-readiness.v1" || result.Disposition != "local_checks_passed" || result.PlanDigest != plan.Digest || result.OperationID != plan.OperationID || result.LocalChecks != "sample" || result.RemoteSend != "qualification_blocked" || result.SourceApply != "qualification_blocked" {
+		if err != nil || result.Contract != "ygg.handoff.start-readiness.v2" || result.OperationStorage == nil || result.OperationStorage.Disposition != "existing_private" || result.Disposition != "local_checks_passed" || result.PlanDigest != plan.Digest || result.OperationID != plan.OperationID || result.LocalChecks != "sample" || result.RemoteSend != "qualification_blocked" || result.SourceApply != "qualification_blocked" {
 			t.Fatalf("readiness: %+v %v", result, err)
 		}
 	}
@@ -75,6 +75,9 @@ func TestReadinessRefusalHasNoPartialResult(t *testing.T) {
 				if err := os.Remove(p.OperationRoot); err != nil {
 					t.Fatal(err)
 				}
+				// Changing a reviewed existing root into a missing path requires
+				// new creation consent, never silently expands the old approval.
+				want = ErrStale
 			}
 			result, err := checkReadiness(context.Background(), p, plan, deps)
 			if !errors.Is(err, want) || !reflect.DeepEqual(result, ReadinessResult{}) {

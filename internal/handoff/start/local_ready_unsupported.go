@@ -8,6 +8,6 @@ import (
 	"yggdrasil/internal/handoff/payload"
 )
 
-func openLocalReady(context.Context, Profile, string, payload.Receipt) (*ReadyInspection, error) {
+func openLocalReady(context.Context, Profile, string, payload.Receipt, ...*RootCreationResult) (*ReadyInspection, error) {
 	return nil, ErrStorage
 }

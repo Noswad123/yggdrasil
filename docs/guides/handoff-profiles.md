@@ -52,13 +52,19 @@ placement and Git metadata. The worktree parent cannot be inside the source;
 the example uses wholly disjoint local roots. Remote roots are a separate POSIX
 namespace and do not designate local writes.
 
+The Mac `operation_root` is retained payload-byte/evidence storage, **not a
+worktree**. The separate designated Mac `worktree_parent` places the Git worktree
+created by the existing lifecycle kernel. The Linux remote workspace is a separate
+Git-free destination; reviewed operation-root preparation does not create it.
+
 ## Data Flow
 
 1. Read the explicit safe file; validate the entire schema and **every destination**,
    including unselected entries. Duplicate exact aliases refuse.
 2. Resolve the selected entry plus all shared fields to the existing v1 internal
-   profile. V1 profile/preview/record formats and digest computation remain unchanged;
-   v2 is an external selection format, not a new saved-plan format.
+   profile. Profile version/digest resolution is unchanged. New previews independently
+   use `ygg.handoff.start-preview.v2` with required `root_creation_effect`; external
+   v2 profiles are unaffected. Legacy v1 preview digests/history remain supported.
 3. Bind selected alias, root and address family, shared data and revision into the
    resolved profile digest and reviewed plan. Preview reopens/rechecks the profile
    before returning JSON.
@@ -87,7 +93,8 @@ and uses no SSH. Stale input requires a fresh preview, never a rewritten saved p
   of excluded prefixes; selected files cannot fall under it. Preview requires clean
   committed tracked regular/executable files, with portable path and size checks.
 - Preview is not a reservation or export permission. Local execution also requires
-  pre-existing private physical operation storage, inactive checkout processing and
+  private physical operation storage (existing or exactly planned by a fresh v2
+  preview for confirmed creation), inactive checkout processing and
   no repository private store. Configured inactive LFS/other drivers can pass only
   after whole-checkout native and guarded attribute checks, not merely the selected
   export files; even a README-only policy has no exemption. Unsupported configuration
@@ -97,6 +104,16 @@ and uses no SSH. Stale input requires a fresh preview, never a rewritten saved p
   replayed; inspect retained evidence after partial/unknown outcomes. See the
   authoritative contract below for admission
   and recovery boundaries.
+- Missing operation roots/parents are only planned by preview/readiness, never
+  created or permission-repaired. The v2 effect binds existing anchor identities and
+  an ordered `0700` creation chain. Existing/final roots must be owned, physical,
+  exact `0700` with no ACL; the narrow ordinary HOME ancestor deny-delete-only ACL
+  allowance is not permission to relax private-root privacy. Unsafe ACLs/flags refuse.
+- V1 saved previews authorize existing roots only. Use an updated installed binary
+  to generate and review a fresh v2 preview before creation; never hand-edit old
+  warnings, contracts or digests. After partial/unknown creation, retain known paths
+  and inspect before fresh planning and explicit review. Empty private directories
+  may exist before any durable operation record; blind reruns are not recovery.
 
 ## Example usage
 
@@ -141,6 +158,11 @@ preview only (JSON to stdout; no local creation or remote effects):
 ygg handoff start --profile /Users/example/.config/yggdrasil/handoff/profiles/my-project.json --machine dev-linux --branch handoff/demo --base HEAD --json
 ```
 
+The command shape and `ygg handoff start --help` are unchanged. With an updated
+installed binary this generates a fresh v2 preview, including any missing operation
+storage chain. Source availability is not installed-release or native acceptance;
+no operator filesystem commands or Mac commands were executed for this update.
+
 Review and retain the **complete** successful JSON envelope or plain plan in a safe,
 owner-controlled, single-link regular file outside source/operation/lifecycle roots.
 Do not extract only `worktree_preview` or a digest. After separate approval of the
@@ -153,7 +175,8 @@ ygg handoff start --execute-local --profile /Users/example/.config/yggdrasil/han
 
 `DIGEST` must be replaced with the exact reviewed plan's 64-character lowercase hex
 `digest`. Branch/base/operation identity come from the saved plan, not extra execution
-flags. This invocation may create the local worktree and retained payload, **not
+flags. This invocation may first create the exact reviewed operation-storage chain,
+then create the local worktree and retained payload, **not
 send them**. These examples have not been executed or natively qualified here.
 
 After receiving and saving the complete successful `local_ready` CLI envelope with

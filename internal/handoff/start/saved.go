@@ -23,6 +23,15 @@ func planDigest(plan PreviewPlan) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// validPreviewVersion checks only saved intent; it never samples the current root.
+func validPreviewVersion(plan PreviewPlan) bool {
+	if plan.Contract == PreviewContract && plan.Version == Version {
+		return plan.RootCreation == nil
+	}
+	return plan.Contract == PreviewContractV2 && plan.Version == PreviewVersionV2 &&
+		plan.RootCreation != nil && plan.RootCreation.Validate(plan.OperationRoot) == nil
+}
+
 // DecodePreview accepts only a complete plain local plan or the successful
 // preview CLI envelope, with the one expected error:null field. No remote payload
 // or digest establishes operator confirmation or execution authority.
@@ -84,7 +93,7 @@ func DecodePreview(reader io.Reader) (PreviewPlan, error) {
 	if strictjson.Decode(data, &plan) != nil {
 		return PreviewPlan{}, ErrRequest
 	}
-	if plan.Contract != PreviewContract || plan.Version != Version || plan.Disposition != "preview_only" || !operationID.MatchString(plan.OperationID) || len(plan.Files) == 0 || len(plan.Files) > handoff.MaxFiles {
+	if !validPreviewVersion(plan) || plan.Disposition != "preview_only" || !operationID.MatchString(plan.OperationID) || len(plan.Files) == 0 || len(plan.Files) > handoff.MaxFiles {
 		return PreviewPlan{}, ErrRequest
 	}
 	encoded, err := json.Marshal(plan)

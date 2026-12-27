@@ -89,51 +89,184 @@ func OpenRoot(path string) (*os.File, error) {
 	return file, nil
 }
 
-// Begin reserves only a new handoff operation. Existing namespaces never trigger
-// replay/adoption/cleanup, regardless of apparent prior success.
+// ReservationResult describes namespace reservation, not payload readiness. The
+// caller reports this separately; it is never added to stored operation records.
+// Disposition is not_attempted, created, existing, or unknown. Unknown preserves
+// a known Path without claiming that identity or durability was confirmed.
+type ReservationResult struct {
+	Disposition string
+	Path        string
+}
+
+type reservationIO struct {
+	mkdir func(int, string, uint32) error
+	open  func(int, string, int, uint32) (int, error)
+	sync  func(*os.File) error
+	close func(*os.File) error
+}
+
+func reservationSyscalls() reservationIO {
+	return reservationIO{mkdir: unix.Mkdirat, open: unix.Openat, sync: (*os.File).Sync, close: (*os.File).Close}
+}
+
+// Begin is the pathname convenience wrapper for BeginHeld.
 func Begin(root, id string, intent any) (op *Operation, err error) {
-	if !uuid.MatchString(id) {
-		return nil, ErrStore
-	}
+	return begin(root, id, intent, reservationSyscalls())
+}
+
+func begin(root, id string, intent any, ops reservationIO) (op *Operation, err error) {
 	parent, err := OpenRoot(root)
 	if err != nil {
 		return nil, err
 	}
-	defer parent.Close()
+	defer func() {
+		if closeErr := ops.close(parent); closeErr != nil {
+			err = errors.Join(err, ErrIO, closeErr)
+		}
+	}()
+	op, _, err = beginHeld(root, parent, id, intent, ops)
+	return op, err
+}
+
+// heldRoot samples both the physical pathname and the caller's descriptor. It
+// detects binding changes, but is not a lock against a concurrent hostile writer.
+func heldRoot(root string, parent *os.File) bool {
+	if parent == nil || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
+		return false
+	}
+	physical, err := filepath.EvalSymlinks(root)
+	if err != nil || physical != root {
+		return false
+	}
+	named, err := os.Lstat(root)
+	if err != nil || !owned(named, true) {
+		return false
+	}
+	held, err := parent.Stat()
+	return err == nil && owned(held, true) && os.SameFile(named, held)
+}
+
+func privateDirectoryStat(state *unix.Stat_t) bool {
+	return uint32(state.Mode) == unix.S_IFDIR|0700 && state.Uid == uint32(os.Geteuid()) && state.Ino != 0 && state.Nlink != 0
+}
+
+// Witness the named child before opening it, rather than adopting the identity
+// returned by openat. These are sampled checks, not a hostile-writer lock.
+func directoryWitness(parent *os.File, name string) (unix.Stat_t, error) {
+	var child, heldParent unix.Stat_t
+	if err := unix.Fstatat(int(parent.Fd()), name, &child, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return child, ErrStore
+	}
+	if err := unix.Fstat(int(parent.Fd()), &heldParent); err != nil || !privateDirectoryStat(&heldParent) || !privateDirectoryStat(&child) || child.Dev != heldParent.Dev {
+		return child, ErrStore
+	}
+	return child, nil
+}
+
+func sameDirectoryIdentity(current, witness *unix.Stat_t) bool {
+	// Creating records/children changes timestamps and potentially link counts.
+	return privateDirectoryStat(current) && current.Dev == witness.Dev && current.Ino == witness.Ino && current.Uid == witness.Uid && current.Gid == witness.Gid && current.Mode == witness.Mode
+}
+
+func matchesDirectoryWitness(parent *os.File, name string, held *os.File, witness *unix.Stat_t) bool {
+	var opened, named unix.Stat_t
+	return unix.Fstat(int(held.Fd()), &opened) == nil &&
+		unix.Fstatat(int(parent.Fd()), name, &named, unix.AT_SYMLINK_NOFOLLOW) == nil &&
+		sameDirectoryIdentity(&opened, witness) && sameDirectoryIdentity(&named, witness)
+}
+
+// BeginHeld reserves only a new operation through the supplied descriptor. It
+// never closes parent, creates a root, or adopts/replays an existing operation.
+// Directory enumeration rewinds parent. Any returned op, even with an error,
+// belongs to the caller and must be closed. A known Path remains diagnostic when
+// disposition is unknown; it does not authorize retry or pathname adoption.
+func BeginHeld(root string, parent *os.File, id string, intent any) (op *Operation, result ReservationResult, err error) {
+	return beginHeld(root, parent, id, intent, reservationSyscalls())
+}
+
+func beginHeld(root string, parent *os.File, id string, intent any, ops reservationIO) (op *Operation, result ReservationResult, err error) {
+	result.Disposition = "not_attempted"
+	if !uuid.MatchString(id) || !heldRoot(root, parent) {
+		return nil, result, ErrStore
+	}
+	result.Path = filepath.Join(root, id)
+	if _, err := parent.Seek(0, io.SeekStart); err != nil {
+		return nil, result, ErrStore
+	}
 	entries, readErr := parent.Readdirnames(129)
 	if readErr != nil && readErr != io.EOF {
-		return nil, ErrStore
+		return nil, result, ErrStore
 	}
-	if len(entries) >= 128 {
-		return nil, ErrStore
+	if len(entries) >= 128 || !heldRoot(root, parent) {
+		return nil, result, ErrStore
 	}
-	if err := unix.Mkdirat(int(parent.Fd()), id, 0700); err != nil {
-		if errors.Is(err, unix.EEXIST) {
-			return nil, ErrExists
+	result.Disposition = "unknown"
+	if mkdirErr := ops.mkdir(int(parent.Fd()), id, 0700); mkdirErr != nil {
+		err = ErrIO
+		if errors.Is(mkdirErr, unix.EEXIST) {
+			result.Disposition = "existing"
+			err = ErrExists
 		}
-		return nil, ErrIO
+		if !heldRoot(root, parent) {
+			err = errors.Join(err, ErrStore)
+		}
+		return nil, result, err
 	}
-	fd, err := unix.Openat(int(parent.Fd()), id, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	result.Disposition = "created"
+	defer func() {
+		// Also sample the binding on error exits from open/stat/sync/Record.
+		if !heldRoot(root, parent) && !errors.Is(err, ErrStore) {
+			err = errors.Join(err, ErrStore)
+		}
+		if err != nil {
+			result.Disposition = "unknown"
+		}
+	}()
+	witness, witnessErr := directoryWitness(parent, id)
+	if witnessErr != nil || !heldRoot(root, parent) {
+		return nil, result, ErrStore
+	}
+	fd, err := ops.open(int(parent.Fd()), id, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, ErrIO
+		return nil, result, ErrIO
 	}
 	file := os.NewFile(uintptr(fd), "handoff-operation")
+	op = &Operation{path: result.Path, file: file}
+	defer func() {
+		if err != nil && !matchesDirectoryWitness(parent, id, file, &witness) {
+			op.info = nil
+			if !errors.Is(err, ErrStore) {
+				err = errors.Join(err, ErrStore)
+			}
+		}
+	}()
 	info, err := file.Stat()
-	if err != nil || !owned(info, true) {
-		file.Close()
-		return nil, ErrStore
+	if err != nil || !owned(info, true) || !matchesDirectoryWitness(parent, id, file, &witness) {
+		return op, result, ErrStore
 	}
-	op = &Operation{path: filepath.Join(root, id), file: file, info: info}
-	if err := parent.Sync(); err != nil {
-		return op, ErrIO
+	op.info = info
+	if !heldRoot(root, parent) || !op.valid() || !matchesDirectoryWitness(parent, id, file, &witness) {
+		return op, result, ErrStore
+	}
+	if err := ops.sync(parent); err != nil {
+		return op, result, ErrIO
+	}
+	if !heldRoot(root, parent) || !op.valid() || !matchesDirectoryWitness(parent, id, file, &witness) {
+		return op, result, ErrStore
 	}
 	if err := op.Record("intent.json", intent); err != nil {
-		return op, err
+		return op, result, err
 	}
-	return op, nil
+	if !heldRoot(root, parent) || !op.valid() || !matchesDirectoryWitness(parent, id, file, &witness) {
+		return op, result, ErrStore
+	}
+	return op, result, nil
 }
 
 func (op *Operation) valid() bool {
+	if op.info == nil {
+		return false
+	}
 	current, err := os.Lstat(op.path)
 	if err != nil || !owned(current, true) || !os.SameFile(current, op.info) {
 		return false
@@ -231,22 +364,43 @@ func publishReady(parent *os.File, data []byte, ops publicationIO) error {
 }
 
 func childDir(parent *os.File, name string) (*os.File, error) {
-	if err := unix.Mkdirat(int(parent.Fd()), name, 0700); err != nil {
+	return childDirWithIO(parent, name, reservationSyscalls())
+}
+
+// On failure this helper closes any opened child itself, preserving all namespace
+// entries. Unlike BeginHeld, it never transfers a handle along with an error.
+func childDirWithIO(parent *os.File, name string, ops reservationIO) (file *os.File, err error) {
+	if err := ops.mkdir(int(parent.Fd()), name, 0700); err != nil {
 		return nil, ErrIO
 	}
-	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	witness, err := directoryWitness(parent, name)
+	if err != nil {
+		return nil, err
+	}
+	fd, err := ops.open(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, ErrIO
 	}
-	file := os.NewFile(uintptr(fd), "payload-directory")
-	info, err := file.Stat()
-	if err != nil || !owned(info, true) {
-		file.Close()
-		return nil, ErrStore
+	file = os.NewFile(uintptr(fd), "payload-directory")
+	defer func() {
+		if err != nil {
+			if !matchesDirectoryWitness(parent, name, file, &witness) && !errors.Is(err, ErrStore) {
+				err = errors.Join(err, ErrStore)
+			}
+			if closeErr := ops.close(file); closeErr != nil {
+				err = errors.Join(err, ErrIO, closeErr)
+			}
+			file = nil
+		}
+	}()
+	if !matchesDirectoryWitness(parent, name, file, &witness) {
+		return file, ErrStore
 	}
-	if err := parent.Sync(); err != nil {
-		file.Close()
-		return nil, ErrIO
+	if err := ops.sync(parent); err != nil {
+		return file, ErrIO
+	}
+	if !matchesDirectoryWitness(parent, name, file, &witness) {
+		return file, ErrStore
 	}
 	return file, nil
 }

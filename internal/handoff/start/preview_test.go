@@ -101,7 +101,7 @@ func TestStartPreviewTwoSyntheticLayouts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if plan.Contract != PreviewContract || plan.Disposition != "preview_only" || plan.Worktree.Path != filepath.Join(p.WorktreeParent, "handoff-"+fixtureOperation) || plan.Worktree.BranchMode != "new" || plan.Worktree.BaseCommit != fixtureGit(t, p.SourceDir, "rev-parse", "HEAD") {
+			if plan.Contract != PreviewContractV2 || plan.Version != PreviewVersionV2 || plan.RootCreation == nil || plan.RootCreation.Disposition != "will_create" || plan.Disposition != "preview_only" || plan.Worktree.Path != filepath.Join(p.WorktreeParent, "handoff-"+fixtureOperation) || plan.Worktree.BranchMode != "new" || plan.Worktree.BaseCommit != fixtureGit(t, p.SourceDir, "rev-parse", "HEAD") {
 				t.Fatalf("preview mismatch: %+v", plan)
 			}
 			if plan.Source.RepoID != plan.Worktree.RepoID || plan.Source.CheckoutRef == "" || plan.Source.Head != plan.Source.BaseCommit || plan.ProfileDigest == "" || plan.PolicyDigest == "" || len(plan.Digest) != 64 || len(plan.Files) != 1 || plan.Files[0].Path != p.Policy.Paths[0] || !objectID.MatchString(plan.Files[0].BlobOID) || plan.Files[0].GitMode != "100644" || len(plan.Worktree.Evidence) == 0 {

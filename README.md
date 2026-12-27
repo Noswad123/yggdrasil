@@ -22,7 +22,10 @@ requires manual snapshots (imports and restores also create checkpoints).
 [handoff preview](docs/architecture/handoff-start-preview.md) on Mac arm64; see
 [profile files and exact machine selection](docs/guides/handoff-profiles.md). Separate
 `--execute-local` requires a complete saved preview, exact confirmation and quiescence
-to create the reviewed worktree and retain a verified private payload. No SSH transfer,
+to create the exact reviewed missing private operation-storage chain, the reviewed
+worktree and a verified retained payload. Preview/readiness only plan storage, never
+create it or repair permissions; creation requires a fresh v2 preview, not edited v1 JSON.
+The Mac operation root stores bytes/evidence, not a worktree or Linux destination. No SSH transfer,
 source apply or installation; native Mac Start runtime qualification remains open.
 The separate [Git-free helper](docs/architecture/handoff-receive.md) verifies streams
 or receives a new workspace under explicit Linux-candidate consent. It is not installed

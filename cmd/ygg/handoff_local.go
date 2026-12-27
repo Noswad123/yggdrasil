@@ -21,7 +21,7 @@ var handoffPlanDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // not a profile/command-selected backend. No SSH or remote invocation is available.
 func runHandoffLocal(args []string, stdout, stderr io.Writer, execute func(context.Context, start.Profile, start.PreviewPlan, start.LocalApproval) (start.LocalResult, error)) int {
 	response := handoffResponse{Contract: "ygg.handoff.cli.v1", Version: 1, Disposition: "refused",
-		Warning: "Local execution may create the reviewed worktree and private retained payload. No SSH, remote publication, source apply or automatic replay."}
+		Warning: "Local execution may create the reviewed operation-storage directories, worktree and private retained payload. No SSH, remote publication, source apply or automatic replay."}
 	emit := func(code int) int {
 		data, err := json.Marshal(response)
 		if err != nil || len(data)+1 > start.MaxPreviewBytes {

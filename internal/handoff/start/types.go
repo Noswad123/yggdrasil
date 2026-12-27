@@ -9,12 +9,14 @@ import (
 )
 
 const (
-	ProfileContract = "ygg.handoff.profile.v1"
-	PreviewContract = "ygg.handoff.start-preview.v1"
-	Version         = 1
-	MaxProfileBytes = 64 << 10
-	MaxPreviewBytes = 1 << 20
-	MaxGitBytes     = 8 << 20
+	ProfileContract   = "ygg.handoff.profile.v1"
+	PreviewContract   = "ygg.handoff.start-preview.v1"
+	PreviewContractV2 = "ygg.handoff.start-preview.v2"
+	PreviewVersionV2  = 2
+	Version           = 1
+	MaxProfileBytes   = 64 << 10
+	MaxPreviewBytes   = 1 << 20
+	MaxGitBytes       = 8 << 20
 )
 
 var (
@@ -81,19 +83,20 @@ type SourceProof struct {
 // This local preview includes paths for operator review, not remote transport.
 // Digest/reserved-looking UUIDs confer no authority or resource reservation.
 type PreviewPlan struct {
-	Contract        string         `json:"contract"`
-	Version         int            `json:"version"`
-	Disposition     string         `json:"disposition"`
-	OperationID     string         `json:"operation_id"`
-	ProfileID       string         `json:"profile_id"`
-	ProfileRevision uint64         `json:"profile_revision"`
-	ProfileDigest   string         `json:"profile_digest"`
-	PolicyDigest    string         `json:"policy_digest"`
-	Source          SourceProof    `json:"source"`
-	OperationRoot   string         `json:"operation_root"`
-	Remote          Remote         `json:"remote"`
-	Worktree        worktree.Plan  `json:"worktree_preview"`
-	Files           []DeclaredFile `json:"declared_files"`
-	Warnings        []string       `json:"warnings"`
-	Digest          string         `json:"digest"`
+	Contract        string              `json:"contract"`
+	Version         int                 `json:"version"`
+	Disposition     string              `json:"disposition"`
+	OperationID     string              `json:"operation_id"`
+	ProfileID       string              `json:"profile_id"`
+	ProfileRevision uint64              `json:"profile_revision"`
+	ProfileDigest   string              `json:"profile_digest"`
+	PolicyDigest    string              `json:"policy_digest"`
+	Source          SourceProof         `json:"source"`
+	OperationRoot   string              `json:"operation_root"`
+	Remote          Remote              `json:"remote"`
+	Worktree        worktree.Plan       `json:"worktree_preview"`
+	Files           []DeclaredFile      `json:"declared_files"`
+	Warnings        []string            `json:"warnings"`
+	Digest          string              `json:"digest"`
+	RootCreation    *RootCreationEffect `json:"root_creation_effect,omitempty"`
 }

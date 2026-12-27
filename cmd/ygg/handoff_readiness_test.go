@@ -15,7 +15,59 @@ import (
 )
 
 func readinessTestResult(plan start.PreviewPlan) start.ReadinessResult {
-	return start.ReadinessResult{Contract: "ygg.handoff.start-readiness.v1", Disposition: "local_checks_passed", OperationID: plan.OperationID, PlanDigest: plan.Digest, LocalChecks: "sample", RemoteSend: "qualification_blocked", SourceApply: "qualification_blocked"}
+	result := start.ReadinessResult{Contract: "ygg.handoff.start-readiness.v1", Disposition: "local_checks_passed", OperationID: plan.OperationID, PlanDigest: plan.Digest, LocalChecks: "sample", RemoteSend: "qualification_blocked", SourceApply: "qualification_blocked"}
+	if plan.RootCreation != nil {
+		result.Contract = "ygg.handoff.start-readiness.v2"
+		result.OperationStorage = &start.RootStorageReadiness{Disposition: plan.RootCreation.Disposition, Create: append([]start.RootDirectoryCreation{}, plan.RootCreation.Create...)}
+	}
+	return result
+}
+
+func TestHandoffReadinessV2PlannedCreationAndBinding(t *testing.T) {
+	for _, kind := range []string{"valid", "missing", "different", "wrong-version"} {
+		t.Run(kind, func(t *testing.T) {
+			profile, p, file, plan := handoffLocalTestFixture(t)
+			paths := []string{}
+			for path := filepath.Dir(p.OperationRoot); ; path = filepath.Dir(path) {
+				paths = append(paths, path)
+				if path == "/" {
+					break
+				}
+			}
+			ancestors := []start.RootDirectoryIdentity{}
+			for i := len(paths) - 1; i >= 0; i-- {
+				ancestors = append(ancestors, start.RootDirectoryIdentity{Path: paths[i], Device: 1, Inode: uint64(i + 1), UID: uint32(os.Geteuid()), Mode: 0040755})
+			}
+			plan.Contract, plan.Version = start.PreviewContractV2, start.PreviewVersionV2
+			plan.RootCreation = &start.RootCreationEffect{Contract: start.RootCreationPlanContract, Disposition: "will_create", OperationRoot: p.OperationRoot, Ancestors: ancestors, Create: []start.RootDirectoryCreation{{Path: p.OperationRoot, Mode: 0700}}}
+			plan.Digest = ""
+			plan.Digest = handoffLocalTestHash(handoffLocalTestJSON(t, plan))
+			if err := os.WriteFile(file, handoffLocalTestJSON(t, plan), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var out, stderr bytes.Buffer
+			code := runHandoffReadiness([]string{"start", "--check-readiness", "--profile", profile, "--machine", p.Remote.SSHHost, "--plan-file", file}, &out, &stderr, func(_ context.Context, _ start.Profile, reviewed start.PreviewPlan) (start.ReadinessResult, error) {
+				result := readinessTestResult(reviewed)
+				switch kind {
+				case "missing":
+					result.OperationStorage = nil
+				case "different":
+					result.OperationStorage.Create[0].Path += "-unreviewed"
+				case "wrong-version":
+					result.Contract = "ygg.handoff.start-readiness.v1"
+				}
+				return result, nil
+			})
+			response := readinessTestDecode(t, &out)
+			if kind == "valid" {
+				if code != 0 || response.Result == nil || response.Result.OperationStorage == nil || response.Result.OperationStorage.Disposition != "will_create" {
+					t.Fatalf("v2 readiness: %d %+v", code, response)
+				}
+			} else if code != 1 || response.Result != nil {
+				t.Fatalf("unbound readiness: %d %+v", code, response)
+			}
+		})
+	}
 }
 
 func readinessTestDecode(t *testing.T, out *bytes.Buffer) handoffReadinessResponse {

@@ -124,7 +124,7 @@ func (r *readyRecords) read(ctx context.Context, name string) (data []byte, err 
 	return data, nil
 }
 
-func openLocalReady(ctx context.Context, p Profile, id string, receipt payload.Receipt) (result *ReadyInspection, err error) {
+func openLocalReady(ctx context.Context, p Profile, id string, receipt payload.Receipt, reports ...*RootCreationResult) (result *ReadyInspection, err error) {
 	root, err := payload.OpenRoot(p.OperationRoot)
 	if err != nil {
 		return nil, ErrStorage
@@ -171,6 +171,9 @@ func openLocalReady(ctx context.Context, p Profile, id string, receipt payload.R
 	}
 	plan, expected, err := readyPlan(p, id, data)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateRetainedRootReport(plan, reports...); err != nil {
 		return nil, err
 	}
 	expected.ManifestDigest = receipt.ManifestDigest

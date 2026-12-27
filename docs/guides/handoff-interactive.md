@@ -45,8 +45,10 @@ completed newline; CRLF is accepted, arbitrary whitespace/case changes are not.
 
 1. **Start:** load profile and Send config, preview local Start, ask quiescence and
    full-digest consent, recheck selection, then call `start.ExecuteLocal`. Existing
-   physical private operation/lifecycle storage is required. Private attachments
-   remain unsupported. Native Mac Start qualification is not inferred.
+   operation storage may be used, or the fresh v2 preview may plan an exact missing
+   `0700` chain for separately confirmed creation. Preview itself creates nothing
+   and repairs no permissions; lifecycle storage/admission rules are unchanged.
+   Private attachments remain unsupported. Native Mac Start qualification is not inferred.
 2. Only `local_ready` plus a **nil SDK error** supplies this driver's in-memory
    LocalReady acknowledgment. Markers are never inspected to infer success. Review
    Send metadata under a separate prompt; SSH trust/config hooks may execute.
@@ -77,6 +79,19 @@ objects record dispositions/results/errors and operation/attempt/capture IDs.
 Earlier successful work remains after later refusal, decline or unknown outcome.
 There is no automatic rollback, retry, cleanup, file saving or installation.
 
+Start's v2 preview binds `root_creation_effect` (existing ancestor identities and
+ordered missing paths). Review these effects before consenting. `localStart` retains
+the classic result's independent `root_creation` and `operation_reservation` evidence:
+known created paths survive partial/unknown reports, including sync/close uncertainty.
+Creation can precede reservation, so a crash may leave private empty directories
+without a durable operation record. Inspect and retain known paths, then obtain a
+fresh plan and explicit review rather than blindly rerun. Protected-root aliases and
+held bindings are revalidated; execution drift prevents successful LocalReady.
+
+The Mac operation root stores retained bytes/evidence, not the Git worktree. The
+separate designated Mac `worktree_parent` places the lifecycle-created checkout;
+the Linux Git-free destination is separate and is not created by this preparation.
+
 When available, `local_ready` is a nested classic successful `ygg.handoff.cli.v1`
 envelope and `collect_result` is a nested classic successful
 `ygg.handoff.collect-remote-cli.v1` envelope. For later classic commands, **explicitly
@@ -94,8 +109,9 @@ obtain it. Capture/recovery may already have effects even when reporting fails.
 ## Example usage
 
 The two input shapes above are illustrative, **not executed examples**. Review all
-existing prerequisites before invocation; no bootstrap files, helpers, storage or SSH
-trust are prepared by interactive mode. Expect a stop before Send/Apply effects even
+existing prerequisites before invocation; no bootstrap files, helpers or SSH trust
+are prepared. Only the exact reviewed operation-root chain can be prepared by
+confirmed local Start, not arbitrary storage or remote workspaces. Expect a stop before Send/Apply effects even
 if every prompt is answered correctly. Building helpers does not change this:
 see [build operations](../operations/handoff-build.md).
 

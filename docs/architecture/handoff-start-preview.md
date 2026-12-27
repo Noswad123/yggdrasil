@@ -1,6 +1,8 @@
 # Start profiles, review and local payload staging
 
-## Implemented command and effect boundary
+## Overview
+
+### Implemented command and effect boundary
 
 `ygg handoff start --profile FILE --machine SSH_ALIAS --branch BRANCH [--base REF] [--operation-id UUID]`
 now produces a bounded local JSON preview. Base defaults to HEAD; an omitted
@@ -28,13 +30,18 @@ This is code availability, not an installed/qualified end-to-end Mac command.
 is a distinct Mac arm64-only local sample, requiring an updated installed binary.
 It accepts the complete saved preview, not confirmation/quiescence, branch/base,
 operation-ID, interactive or execution flags. It regenerates and compares the full
-preview with the pinned base, repeats local admission and samples existing private
-`0700` operation storage, positive physical APFS/HFS proof and at least 2 GiB free.
+preview with the pinned base, repeats local admission and samples the existing
+operation-storage anchor, positive physical APFS/HFS proof and at least 2 GiB free.
+Missing roots/parents are planned read-only, not created or permission-repaired.
 It never calls `Begin`, creates directories, acquires hook fences, applies lifecycle
 plans, captures source, publishes payloads or contacts SSH.
 
 Its always-JSON envelope is `ygg.handoff.start-readiness-cli.v1` (version 1), with
-`result`, not `plan`/`local_start`. The `ygg.handoff.start-readiness.v1` result binds
+`result`, not `plan`/`local_start`. The `ygg.handoff.start-readiness.v2` result for a
+v2 preview adds `operation_storage: {disposition, create}`: `existing_private` with
+an empty list, or `will_create` with ordered `{path, mode: 448}` entries (decimal
+JSON `448` is octal `0700`). Legacy previews retain the v1 result without this field
+and require existing storage. The result binds
 `operation_id`/`plan_digest`; success is `local_checks_passed`, with
 `local_checks: "sample"` and both `remote_send`/`source_apply` set to
 `qualification_blocked`. Refusal has a null result and classified error, optionally
@@ -45,7 +52,9 @@ Both Send and Apply fixed gates remain closed; destination native qualification
 remains unrun. The [readiness guide](../guides/handoff-readiness.md) owns operator
 steps, the illustrative unrun Mac command and stale-preview handling.
 
-## Closed external profile
+## API / Interfaces
+
+### Closed external profile
 
 The external selection contract is `ygg.handoff.profile.v2`, integer version 2;
 legacy `ygg.handoff.profile.v1`, integer version 1, is still accepted. Every
@@ -59,10 +68,10 @@ not approvals, callbacks or shell arguments**.
 | `id`, `revision` | Stable safe slug and positive revision, included in canonical digest. |
 | `source_dir` | Explicit clean physical source checkout root. |
 | `worktree_parent` | Placement parent; target name freezes as `handoff-<operation UUID>`. |
-| `operation_root` | External payload/journal root; preview creates nothing there. Local execution requires it already exist privately on proven physical storage. |
+| `operation_root` | Mac retained payload-byte/journal root, not a worktree. Preview plans missing storage; only confirmed Start can create its exact reviewed chain on proven physical storage. |
 | `lifecycle_state_root`, `lifecycle_data_root` | Explicit lifecycle namespaces, not home/default selection. |
 | `destinations[].ssh_host` (v1: `remote.ssh_host`) | Safe alias selected exactly by `--machine`, not user/password/option/command text. No SSH/config lookup. |
-| `destinations[].address_family`, `destinations[].root` (v1: `remote.*`) | Explicit auto/ipv4/ipv6 and remote POSIX workspace parent. Separate namespace, not local writes. |
+| `destinations[].address_family`, `destinations[].root` (v1: `remote.*`) | Explicit auto/ipv4/ipv6 and Linux Git-free destination workspace parent. Separate namespace, not created by operation-root preparation. |
 | `policy.paths`, `policy.excluded` | Nonempty exact portable file list and explicit nonnil excluded prefixes, sorted/bounded. No globs or recursion. |
 
 V2 replaces `remote` with 1–32 `Remote` entries in `destinations`; all other fields
@@ -75,8 +84,10 @@ malformed or unmatched CLI selectors refuse. V1 permits omission; when supplied,
 the selector must exactly assert its embedded `remote.ssh_host`, never replace it.
 
 Resolution returns the unchanged v1 internal profile with the selected remote and
-shared fields. Existing v1 profile/preview/record formats and digest computation
-remain unchanged. Selected alias/root/family plus shared data and revision bind the
+shared fields. Internal profile `Version = 1` and profile digest resolution remain
+unchanged; external v2 profiles are unaffected. Preview version is independent:
+new default previews are v2, while old v1 preview digests/history remain readable
+without migration or new creation authority. Selected alias/root/family plus shared data and revision bind the
 saved plan. Changing them requires a new preview. Valid unselected edits or
 destination reordering do not invalidate it unless revision changes; malformed
 unselected entries still refuse the complete profile.
@@ -117,7 +128,9 @@ there is no profile setup command. See the [operator guide](../guides/handoff-pr
 for a complete v2 example and distinct preview/local-effect commands. Format support
 does not establish installed/native acceptance or open any production gate.
 
-## Native read observations and safety
+## Data Flow
+
+### Native read observations and safety
 
 The planner:
 
@@ -175,12 +188,24 @@ general hook/helper/attachment policy.
 
 ## Output, evidence and limits
 
-Local output `ygg.handoff.cli.v1` wraps `ygg.handoff.start-preview.v1`: profile/policy
-digests, source inventory/ref/HEAD, pinned base, exact declared files, remote intent,
+Local output `ygg.handoff.cli.v1` wraps the default `ygg.handoff.start-preview.v2`
+(version 2): profile/policy digests, source inventory/ref/HEAD, pinned base, exact
+declared files, remote intent,
 future operation root, complete public lifecycle plan/evidence and warnings. Entire
 JSON is bounded before writing; maximum preview/envelope1MiB. Errors are sanitized
 with null plans. This local plan contains paths for operator review; do not ship
 it wholesale or treat its nested lifecycle plan as handoff apply permission.
+
+V2 requires `root_creation_effect`, contract `ygg.handoff.operation-root-plan.v1`:
+`operation_root`, disposition `existing_private` or `will_create`, `ancestors` with
+ordered existing path/device/inode/UID/mode identities, and ordered `create` entries
+with exact paths and mode `448` (`0700`). The nearest existing ancestor anchors the
+missing suffix; there are at most 16 missing directories and 64 path components.
+Identity and planned effects enter the reviewed digest; capacity and timestamps do
+not. A legacy `ygg.handoff.start-preview.v1` has no root effect and can only use an
+existing private root. Saved decoding/refresh preserve its original encoding and
+digest; do not hand-edit a v1 plan into v2. Request and review a fresh v2 preview
+from an updated installed binary before authorizing creation.
 
 Blob IDs and committed sizes/modes are **Git provenance**, not content SHA-256 or
 actual bytes after checkout filters/platform behavior. No capture/approval/durability
@@ -192,7 +217,9 @@ its own request/response/namespace bounds. Limit/identity/dirty/filter failures 
 rather than return partial plans. Native commands/filesystem syscalls are not
 claimed universally sandboxed or interruptible.
 
-## Reviewed local execution
+## Example usage
+
+### Reviewed local execution
 
 ```text
 ygg handoff start --execute-local --profile FILE --machine SSH_ALIAS --plan-file PREVIEW.json --confirm-plan DIGEST --quiescent
@@ -209,7 +236,8 @@ Repeat the preview's exact machine on local execution; v2 requires explicit sele
 again, and any selected/shared intent change makes the plan stale. V1 retains the
 optional exact-host assertion behavior described above.
 
-Execution regenerates and compares the full preview before reserving the operation.
+Execution regenerates and compares the full preview before preparing storage or
+reserving the operation.
 The requested base is now the reviewed pinned commit, not a newly resolved symbolic
 ref. Source HEAD/inventory/identity and all remaining intent must still agree.
 
@@ -231,14 +259,49 @@ require cooperative configuration stability; they are not a hostile-writer lock.
 
 Earlier configured-any-filter refusal descriptions belong to the historical first
 slice, not current inactive-driver admission. Existing serialized preview warnings,
-preview/record formats and digest contracts remain unchanged; do not edit a saved
+legacy preview/record formats and digest contracts remain unchanged; do not edit a saved
 plan to reconcile historical wording. Stale plans require a fresh complete preview.
 
-The operation root must be pre-existing, physical, effective-user-owned `0700`,
-outside the source/Git/lifecycle roots, with at least2GiB currently free. The shared
-bounded native APFS/HFS metadata proof is reused, not a new disk-name exemption.
-Capacity is sampled, not reserved. At most128 operation-root entries are admitted;
-existing operations are never overwritten, adopted, replayed or automatically removed.
+The operation root must be physical, effective-user-owned, exact `0700` with no ACL,
+outside source/Git/worktree-placement/lifecycle roots. Existing ancestor directories
+must have trusted ownership and safe modes/flags/privacy. Darwin permits only the
+ordinary HOME non-inheriting deny-delete-only ACL on ancestors, not private roots;
+the held anchor must also be effectively writable/searchable. Other unsafe ACLs,
+immutable/append/inherited or unknown flags, unsafe metadata and unavailable proof
+refuse without chmod, ACL changes or other repair.
+
+The shared bounded native APFS/HFS physical-storage proof and at least **2 GiB** free
+are checked on the held existing anchor before creation, then on the held final root
+during confirmed Start. Capacity is sampled, not reserved. Preparation uses
+descriptor-relative create-only mkdir for exactly the approved missing chain, with
+child/parent synchronization and binding/privacy revalidation. It does not use
+`MkdirAll`, adopt `EEXIST`, chmod, retry or roll back. Protected roots and their
+physical aliases are revalidated throughout; drift prevents successful LocalReady.
+`payload.BeginHeld` reserves the operation through the **same held final-root FD**,
+not a reopened replacement pathname. The existing kernel then creates the Git
+worktree under the separate designated Mac `worktree_parent`.
+At 128 operation-root entries reservation refuses; existing operations are never
+overwritten, adopted, replayed or automatically removed.
+
+## Edge Cases
+
+### Creation before reservation and uncertain outcomes
+
+The v2 `local_start` adds independent `root_creation` (contract
+`ygg.handoff.operation-root-result.v1`) and `operation_reservation` reports. Root
+disposition is `existing_private`, `created`, `partial` or `unknown`, with the known
+ordered `created` prefix and optional `attempted_path`. Reservation is separately
+`not_attempted`, `created`, `existing` or `unknown`. A known path is diagnostic,
+not proof of durability. Sync/close failures can make an outcome unknown while
+preserving known created paths; final held-root check/close errors preclude success.
+
+**Directory creation can precede any durable operation record.** A crash between
+preparation and reservation can leave private empty directories with no `intent.json`
+or operation namespace. Retain any delivered report and known created paths, inspect
+the filesystem/evidence, then obtain a fresh plan and explicit review for a new
+attempt. Do not blindly rerun, adopt collisions, infer no effects from a missing
+record, or perform implicit rollback/cleanup. These syncs are not a cross-directory
+power-loss transaction.
 
 An exclusive operation namespace retains `intent.json` with the complete reviewed
 plan and newly allocated workspace/incarnation IDs. Create intent and result are
@@ -284,6 +347,12 @@ inferred from retained metadata. [Send orchestration](handoff-send.md) validates
 create/payload provenance without recreating the checkout, recapturing, invoking Git
 or replaying Start. Send requires the exact `--machine` even with a v1 profile.
 
+For v2 history, saved LocalReady decoding requires a successful root report and
+`operation_reservation: "created"`; reopening validates that report against the
+exact retained preview effect. Legacy v1 history remains accepted without the new
+fields. Neither report nor a marker replaces the original successful exit/output
+observation and ACK. Public Send and source Apply fixed gates remain closed.
+
 The separate [local-file Collect candidate](handoff-collect.md) reuses the same strong
 acknowledgment and strict complete historical records, not payload marker adoption.
 `ReadyInspection.Checkout` now exposes historical `CheckoutProof` only after full
@@ -293,6 +362,11 @@ this addition is neither current checkout truth nor apply authority. Its separat
 current ingress policy does not replace the exact historical profile/source policy.
 
 ## Verification and next slice
+
+This documentation update ran no operator filesystem commands, tests, builds,
+installation or Mac commands. Current source availability is not installed-release
+or native acceptance. The checkpoint evidence below is historical, not validation
+of the new operation-root preparation path.
 
 Owned synthetic TS/Python repositories test both effect-free preview and real local
 lifecycle creation plus payload verification through private Linux test seams.
@@ -328,6 +402,20 @@ envelope internally; it neither replays Start nor bypasses blocked public Send,
 and native recovery/runtime qualification remains pending.
 See [helper build operations](../operations/handoff-build.md) and the
 [finite completion checklist](../plans/handoff-completion.md) for current delivery scope.
+
+## Related files
+
+- [Preview and versioned refresh](../../internal/handoff/start/preview.go),
+  [types](../../internal/handoff/start/types.go) and [saved decoding](../../internal/handoff/start/saved.go)
+- [Root effect/report types](../../internal/handoff/start/operation_root_types.go),
+  [held-root preparation](../../internal/handoff/start/operation_root_posix.go) and
+  [storage admission](../../internal/handoff/start/operation_root_admission.go)
+- [Darwin held-FD privacy](../../internal/handoff/start/operation_root_darwin_arm64.go)
+  and [ACL/filesec policy](../../internal/handoff/start/operation_root_privacy.go)
+- [Readiness](../../internal/handoff/start/readiness.go),
+  [execution](../../internal/handoff/start/execute.go),
+  [held reservation](../../internal/handoff/payload/store.go) and
+  [saved LocalReady validation](../../internal/handoff/start/local_ready.go)
 
 [Architecture index](index.md) · [Lifecycle contract](worktree-checkpoint.md) ·
 [Remote handoff plan](../plans/remote-handoff.md)

@@ -17,7 +17,15 @@ import (
 	"yggdrasil/internal/worktree"
 )
 
-const handoffHelp = "Usage: ygg handoff start --profile FILE --machine SSH_ALIAS --branch BRANCH [--base REF] [--operation-id UUID] [--json]\nDefault: local preview only; does not create or send anything. Default base: HEAD.\nReviewed local execution: ygg handoff start --execute-local --profile FILE --machine SSH_ALIAS --plan-file PREVIEW.json --confirm-plan DIGEST --quiescent\nProfiles are explicit JSON files; suggested location: ~/.config/yggdrasil/handoff/profiles/. No name lookup or automatic discovery. V2 requires --machine selecting one declared destination; legacy v1 permits omission or an exact host assertion, never an override. No SSH/config lookup during Start.\nAlways emits JSON. Local execution creates the reviewed worktree and private retained payload only; existing operations are never replayed. Requires pre-existing private physical operation storage and helper-free Git. No SSH, source apply, or runtime overrides in Start.\nContinue a successful local operation with ygg handoff send; see ygg handoff send help. Send defaults to offline review, with separately approved SSH metadata probing. Public send execution remains qualification-blocked.\nLocal-file return recovery/review: ygg handoff collect help. Reviewed SSH capture: ygg handoff collect --remote help. Neither applies source.\nReopen verified recovery and review source application: ygg handoff apply help. Public source mutation remains qualification-blocked."
+const handoffHelp = "Usage: ygg handoff start --profile FILE --machine SSH_ALIAS --branch BRANCH [--base REF] [--operation-id UUID] [--json]\n" +
+	"Default: local preview only; does not create or send anything. Default base: HEAD.\n" +
+	"Reviewed local execution: ygg handoff start --execute-local --profile FILE --machine SSH_ALIAS --plan-file PREVIEW.json --confirm-plan DIGEST --quiescent\n" +
+	"Profiles are explicit JSON files; suggested location: ~/.config/yggdrasil/handoff/profiles/. No name lookup or automatic discovery. V2 profiles require --machine selecting one declared destination; legacy v1 permits omission or an exact host assertion, never an override. No SSH/config lookup during Start.\n" +
+	"Always emits JSON. Fresh v2 previews include root_creation_effect: exact missing operation-storage directories planned as 0700. Preview and readiness create nothing. Confirmed local execution creates only reviewed storage directories, the worktree and private retained payload; it never repairs permissions or adopts collisions. Historical v1 previews require existing storage and cannot authorize new setup effects.\n" +
+	"Requires supported physical storage and inactive checkout processing. Existing operations and uncertain setup are never replayed; inspect reported paths before any newly reviewed attempt. No SSH, source apply, or runtime overrides in Start.\n" +
+	"Continue a successful local operation with ygg handoff send; see ygg handoff send help. Send defaults to offline review, with separately approved SSH metadata probing. Public send execution remains qualification-blocked.\n" +
+	"Local-file return recovery/review: ygg handoff collect help. Reviewed SSH capture: ygg handoff collect --remote help. Neither applies source.\n" +
+	"Reopen verified recovery and review source application: ygg handoff apply help. Public source mutation remains qualification-blocked."
 const handoffWarning = "Local preview only: does not create or send anything. Declared profile/policy and operation IDs are intent, not approval or reservations."
 
 var handoffOperationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
@@ -238,8 +246,8 @@ func handoffClassifyError(err error) handoffError {
 		{start.ErrApproval, "approval", "Fresh exact plan confirmation and quiescence are required."},
 		{start.ErrHelpers, "helpers", "Local Start admission refused an unsupported checkout or private-store context; inspect details. Do not disable Git helpers or change global configuration to bypass admission."},
 		{start.ErrOperation, "existing_operation", "Operation exists; inspect retained evidence without replay."},
-		{start.ErrStorage, "storage", "Private pre-existing physical operation storage is required."},
-		{start.ErrLocalUnknown, "unknown", "Local Start outcome is unconfirmed; inspect retained operation evidence."},
+		{start.ErrStorage, "storage", "Local operation storage is unsafe or unavailable; inspect details. Missing directories require reviewed creation in a fresh v2 preview, not permission repair."},
+		{start.ErrLocalUnknown, "unknown", "Local Start outcome is unconfirmed; inspect reported storage paths and any retained operation evidence without replay."},
 		{start.ErrDirty, "dirty", "Handoff preview requires a clean source checkout."},
 		{start.ErrIndex, "index", "Source index or history is unsupported."},
 		{start.ErrStale, "stale", "Handoff inputs changed; request a new preview."},

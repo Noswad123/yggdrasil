@@ -34,17 +34,19 @@ type LocalApproval struct {
 }
 
 type LocalResult struct {
-	Contract             string           `json:"contract"`
-	Disposition          string           `json:"disposition"`
-	OperationID          string           `json:"operation_id"`
-	OperationPath        string           `json:"operation_path,omitempty"`
-	WorktreePath         string           `json:"worktree_path"`
-	Git                  string           `json:"git"`
-	Payload              string           `json:"payload"`
-	LifecycleHistorical  bool             `json:"lifecycle_historical"`
-	LifecycleDisposition string           `json:"lifecycle_disposition,omitempty"`
-	LifecycleErrorCode   string           `json:"lifecycle_error_code,omitempty"`
-	PayloadReceipt       *payload.Receipt `json:"payload_receipt,omitempty"`
+	Contract             string              `json:"contract"`
+	Disposition          string              `json:"disposition"`
+	OperationID          string              `json:"operation_id"`
+	OperationPath        string              `json:"operation_path,omitempty"`
+	WorktreePath         string              `json:"worktree_path"`
+	Git                  string              `json:"git"`
+	Payload              string              `json:"payload"`
+	LifecycleHistorical  bool                `json:"lifecycle_historical"`
+	LifecycleDisposition string              `json:"lifecycle_disposition,omitempty"`
+	LifecycleErrorCode   string              `json:"lifecycle_error_code,omitempty"`
+	PayloadReceipt       *payload.Receipt    `json:"payload_receipt,omitempty"`
+	RootCreation         *RootCreationResult `json:"root_creation,omitempty"`
+	OperationReservation string              `json:"operation_reservation,omitempty"`
 }
 
 type localDeps struct {
@@ -52,6 +54,18 @@ type localDeps struct {
 	free    func(string) (uint64, error)
 	apply   func(context.Context, worktree.Engine, worktree.Request) worktree.Response
 	publish func(context.Context, *payload.Operation, capture.Selection, capture.Approval, string, string) (payload.Receipt, error)
+	// Fault-only observation seam: the real held-root check always runs first.
+	afterRootCheck func() error
+}
+
+func checkExecutionRoot(root *operationRoot, deps localDeps) error {
+	if err := root.Check(); err != nil {
+		return err
+	}
+	if deps.afterRootCheck != nil {
+		return deps.afterRootCheck()
+	}
+	return nil
 }
 
 func ExecuteLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval LocalApproval) (LocalResult, error) {
@@ -125,7 +139,7 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return result, ErrStorage
 	}
-	fresh, previewErr := preview(ctx, p, Args{OperationID: plan.OperationID, Branch: plan.Worktree.Branch, Base: plan.Source.BaseCommit})
+	fresh, previewErr := refreshPreview(ctx, p, plan)
 	if previewErr != nil {
 		return result, previewErr
 	}
@@ -139,17 +153,40 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	if err := localAdmission(ctx, p, snapshot.Repository, plan.Source.BaseCommit); err != nil {
 		return result, err
 	}
-	root, rootErr := payload.OpenRoot(p.OperationRoot)
+	inner, _ := json.Marshal(plan.Worktree)
+	saved, saveErr := worktree.DecodeSavedPlan(bytes.NewReader(inner))
+	if saveErr != nil {
+		return result, ErrStale
+	}
+	request, requestErr := worktree.SavedPlanRequest(saved, plan.OperationID, "handoff-local-"+plan.OperationID)
+	if requestErr != nil || request.Action != "create" || request.SourceDir != p.SourceDir || !request.Apply || request.Plan == nil {
+		return result, ErrRequest
+	}
+	effect, effectErr := operationEffect(ctx, p, snapshot.Repository, plan)
+	if effectErr != nil {
+		return result, effectErr
+	}
+	root, rootErr := holdOperationRoot(ctx, p, snapshot.Repository, effect)
 	if rootErr != nil {
-		return result, ErrStorage
+		return result, rootErr
 	}
-	root.Close()
-	if _, proofErr := deps.storage(ctx, p.OperationRoot); proofErr != nil {
-		return result, ErrStorage
-	}
-	free, freeErr := deps.free(p.OperationRoot)
-	if freeErr != nil || free < 2<<30 {
-		return result, ErrStorage
+	prepared := false
+	defer func() {
+		checkErr := checkExecutionRoot(root, deps)
+		closeErr := root.Close()
+		if plan.RootCreation != nil && prepared {
+			report := root.Result()
+			result.RootCreation = &report
+		}
+		if checkErr != nil || closeErr != nil {
+			if prepared {
+				result.Disposition = "unknown"
+			}
+			err = errors.Join(err, checkErr, closeErr)
+		}
+	}()
+	if proofErr := checkOperationStorage(ctx, root, deps); proofErr != nil {
+		return result, proofErr
 	}
 	workspace, idErr := worktree.NewOperationID()
 	if idErr != nil {
@@ -165,37 +202,67 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 		Workspace   string      `json:"workspace_id"`
 		Incarnation string      `json:"incarnation"`
 	}{"ygg.handoff.local-intent.v1", plan, workspace, incarnation}
-	op, beginErr := payload.Begin(p.OperationRoot, plan.OperationID, intent)
-	if op != nil {
-		result.OperationPath = op.Path()
-		defer func() {
-			if closeErr := op.Close(); closeErr != nil && err == nil {
-				result.Disposition = "unknown"
-				err = ErrLocalUnknown
-			}
-		}()
+	// Recheck helper/source admission before the first storage effect. The saved
+	// v2 plan binds every mkdir; legacy v1 reviews can use existing roots only.
+	if err := localAdmission(ctx, p, snapshot.Repository, plan.Source.BaseCommit); err != nil {
+		return result, err
 	}
-	if beginErr != nil {
-		if errors.Is(beginErr, payload.ErrExists) {
-			result.Disposition = "existing_operation"
-			return result, ErrOperation
+	prepared = true
+	report, prepareErr := root.Prepare(ctx)
+	if plan.RootCreation != nil {
+		result.RootCreation = &report
+		result.OperationReservation = "not_attempted"
+	}
+	if len(report.Created) > 0 {
+		result.Disposition = "partial"
+	}
+	if prepareErr != nil {
+		if report.Disposition == "unknown" {
+			result.Disposition = "unknown"
 		}
-		return result, ErrStorage
+		return result, prepareErr
+	}
+	if proofErr := checkOperationStorage(ctx, root, deps); proofErr != nil {
+		return result, proofErr
 	}
 	if err := localAdmission(ctx, p, snapshot.Repository, plan.Source.BaseCommit); err != nil {
 		return result, err
 	}
-	inner, _ := json.Marshal(plan.Worktree)
-	saved, saveErr := worktree.DecodeSavedPlan(bytes.NewReader(inner))
-	if saveErr != nil {
-		return result, ErrStale
+	if err := root.Check(); err != nil {
+		return result, err
 	}
-	request, requestErr := worktree.SavedPlanRequest(saved, plan.OperationID, "handoff-local-"+plan.OperationID)
-	if requestErr != nil {
-		return result, ErrStale
+	op, reservation, beginErr := payload.BeginHeld(p.OperationRoot, root.File(), plan.OperationID, intent)
+	if plan.RootCreation != nil {
+		result.OperationReservation = reservation.Disposition
 	}
-	if request.Action != "create" || request.SourceDir != p.SourceDir || !request.Apply || request.Plan == nil {
-		return result, ErrRequest
+	if reservation.Path != "" && reservation.Disposition != "not_attempted" {
+		result.OperationPath = reservation.Path
+	}
+	if op != nil {
+		result.OperationPath = op.Path()
+		defer func() {
+			if closeErr := op.Close(); closeErr != nil {
+				result.Disposition = "unknown"
+				err = errors.Join(err, ErrLocalUnknown)
+			}
+		}()
+	}
+	if beginErr != nil {
+		if reservation.Disposition == "unknown" {
+			result.Disposition = "unknown"
+		}
+		if errors.Is(beginErr, payload.ErrExists) {
+			if len(report.Created) == 0 {
+				result.Disposition = "existing_operation"
+			}
+			return result, ErrOperation
+		}
+		return result, ErrStorage
+	}
+	// Reservation is a persistent effect even if lifecycle admission then refuses.
+	result.Disposition = "partial"
+	if err := localAdmission(ctx, p, snapshot.Repository, plan.Source.BaseCommit); err != nil {
+		return result, err
 	}
 	if err := op.Record("create-started.json", struct {
 		PlanDigest string `json:"plan_digest"`
@@ -209,7 +276,10 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 		func(ctx context.Context, repo worktree.Repository, plan worktree.Plan) error {
 			// Lifecycle owns its hook lock at the final launch boundary. Recheck
 			// conversion policy here, not localAdmission's pre-acquisition paths.
-			admissionErr = checkoutProcessing(ctx, repo, plan.BaseCommit)
+			admissionErr = root.Check()
+			if admissionErr == nil {
+				admissionErr = checkoutProcessing(ctx, repo, plan.BaseCommit)
+			}
 			return admissionErr
 		})
 	created := deps.apply(ctx, engine, request)
@@ -221,11 +291,15 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	if created.Phases != nil {
 		result.Git = created.Phases.Git.State
 	}
+	if rootErr := root.Check(); rootErr != nil {
+		result.Disposition = "unknown"
+		return result, errors.Join(ErrLocalUnknown, rootErr)
+	}
 	if err := op.Record("create-result.json", created); err != nil {
 		return result, ErrLocalUnknown
 	}
 	if created.Disposition == "refused" && !created.Historical && created.Receipt == nil {
-		result.Disposition = "refused"
+		result.Disposition = "partial"
 		result.Git = "not_attempted"
 		return result, errors.Join(ErrLifecycle, admissionErr)
 	}
@@ -260,6 +334,10 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	}
 	selected := capture.Selection{Root: reference, Paths: append([]string{}, p.Policy.Paths...), Excluded: append([]string{}, p.Policy.Excluded...)}
 	readApproval := capture.Approval{Approved: true, Root: reference, PolicyDigest: plan.PolicyDigest, Paths: append([]string{}, selected.Paths...), Excluded: append([]string{}, selected.Excluded...)}
+	if rootErr := root.Check(); rootErr != nil {
+		result.Disposition = "unknown"
+		return result, errors.Join(ErrLocalUnknown, rootErr)
+	}
 	if err := op.Record("payload-started.json", struct {
 		Policy string `json:"policy_digest"`
 	}{plan.PolicyDigest}); err != nil {
@@ -267,6 +345,10 @@ func executeLocal(ctx context.Context, p Profile, reviewed PreviewPlan, approval
 	}
 	result.Payload = "unknown"
 	receipt, publishErr := deps.publish(ctx, op, selected, readApproval, workspace, incarnation)
+	if rootErr := checkExecutionRoot(root, deps); rootErr != nil {
+		result.Disposition = "unknown"
+		return result, errors.Join(ErrLocalUnknown, publishErr, rootErr)
+	}
 	stored := struct {
 		Receipt   *payload.Receipt `json:"receipt,omitempty"`
 		Succeeded bool             `json:"succeeded"`

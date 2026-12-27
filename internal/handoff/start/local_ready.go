@@ -75,6 +75,13 @@ func DecodeLocalReady(reader io.Reader) (LocalResult, error) {
 }
 
 func readySuccess(r LocalResult) bool {
+	if r.RootCreation == nil {
+		if r.OperationReservation != "" {
+			return false
+		}
+	} else if r.OperationReservation != "created" || !readyRootReport(r.RootCreation) {
+		return false
+	}
 	return r.Contract == "ygg.handoff.local-start.v1" && r.Disposition == "local_ready" &&
 		operationID.MatchString(r.OperationID) && r.OperationPath != "" && r.WorktreePath != "" &&
 		r.Git == "succeeded" && r.Payload == "succeeded" && !r.LifecycleHistorical &&
@@ -86,6 +93,49 @@ func readySuccess(r LocalResult) bool {
 		r.PayloadReceipt.Bytes <= int64(r.PayloadReceipt.Files)*handoff.MaxFileBytes
 }
 
+// readyRootReport checks success shape without inventing an unobserved plan.
+func readyRootReport(r *RootCreationResult) bool {
+	if r == nil || r.Contract != RootCreationResultContract || r.Created == nil || r.AttemptedPath != "" {
+		return false
+	}
+	switch r.Disposition {
+	case "existing_private":
+		return len(r.Created) == 0
+	case "created":
+		if len(r.Created) == 0 || len(r.Created) > 16 {
+			return false
+		}
+		for i, path := range r.Created {
+			if _, err := rootPaths(path); err != nil || (i > 0 && filepath.Dir(path) != r.Created[i-1]) {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func validateRetainedRootReport(plan PreviewPlan, reports ...*RootCreationResult) error {
+	if len(reports) > 1 {
+		return ErrRequest
+	}
+	var report *RootCreationResult
+	if len(reports) == 1 {
+		report = reports[0]
+	}
+	if plan.RootCreation == nil {
+		if report != nil {
+			return ErrStale
+		}
+		return nil
+	}
+	if !readyRootReport(report) || report.Validate(plan.RootCreation, true) != nil {
+		return ErrStale
+	}
+	return nil
+}
+
 // ValidateLocalReady is pure: paths are derived exclusively from the current
 // resolved profile and exact operation UUID, never from saved path assertions.
 func ValidateLocalReady(p Profile, id string, r LocalResult) error {
@@ -95,6 +145,9 @@ func ValidateLocalReady(p Profile, id string, r LocalResult) error {
 	op := filepath.Join(p.OperationRoot, id)
 	if r.OperationPath != op || r.WorktreePath != filepath.Join(p.WorktreeParent, "handoff-"+id) ||
 		r.PayloadReceipt.Directory != filepath.Join(op, "payload") || r.PayloadReceipt.Files != len(p.Policy.Paths) {
+		return ErrStale
+	}
+	if report := r.RootCreation; report != nil && report.Disposition == "created" && report.Created[len(report.Created)-1] != p.OperationRoot {
 		return ErrStale
 	}
 	return nil
@@ -118,7 +171,13 @@ func OpenLocalReady(ctx context.Context, p Profile, operationID string, acknowle
 	p.Policy.Paths = append([]string{}, p.Policy.Paths...)
 	p.Policy.Excluded = append([]string{}, p.Policy.Excluded...)
 	receipt := *acknowledged.PayloadReceipt
-	return openLocalReady(ctx, p, operationID, receipt)
+	var report *RootCreationResult
+	if acknowledged.RootCreation != nil {
+		owned := *acknowledged.RootCreation
+		owned.Created = append([]string{}, owned.Created...)
+		report = &owned
+	}
+	return openLocalReady(ctx, p, operationID, receipt, report)
 }
 
 func readyNull(raw []byte) bool { return bytes.Equal(bytes.TrimSpace(raw), []byte("null")) }
