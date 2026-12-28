@@ -9,10 +9,12 @@ were executed; this documentation change performs no build or installation.
 
 ## API / Interfaces
 
-Go **1.26.0 minimum** is declared by `go.mod`; Make is required for these targets.
-The reported active development toolchain is Go 1.27. Actual minimum-Go-1.26 native
-runtime/ABI checks have not been run for the new paths; newer-toolchain checks do
-not establish that evidence.
+Go **1.27.0 minimum** is declared by the combined source's `go.mod`; Make is required
+for these targets. Helpers build using the selected local toolchain, not an
+independently qualified Go 1.26 compatibility baseline. Historical handoff evidence
+predates native Git UI integration and used a Go 1.26 module baseline; actual
+minimum-Go-1.26 native runtime/ABI checks were not run for those paths, and
+newer-toolchain checks do not establish that evidence.
 
 | Target/variable | Behavior |
 | --- | --- |

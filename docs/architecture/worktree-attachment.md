@@ -7,6 +7,12 @@ No production host adapters are configured. Existing private-file `attach`, trac
 and legacy ordinary-Git hooks keep their nil-policy implementation and semantics;
 they are not silently reclassified as deadline-qualified guarded operations.
 
+This page describes the primitives and receipt-coordinated creation/retry path.
+The Git UI's separate [reviewed Attach workflow](git-ui.md#reviewed-attachment)
+adds frozen target/effect authority and explicitly reviewed lifecycle initialization,
+without inventing a durable attachment receipt. It has a separately selected Apply
+work allowance; it does not change the default session bounds below.
+
 ## API / Interfaces
 
 `store.NewAttachmentSession(ctx)` provides synchronous `Capture`, `Validate` and
@@ -103,7 +109,7 @@ real-time. No automatic cleanup deletes successful checkout/private data.
 | Scope | Guarded bound |
 | --- | --- |
 | Configuration | 64 KiB, at most 128 approved mapping roots, 4 KiB paths |
-| Metadata work | 16,384 aggregate charged observations/comparisons; incremental directory reads, at most 4,096 entries per directory |
+| Default metadata work | 16,384 aggregate charged observations/comparisons; incremental directory reads, at most 4,096 entries per directory |
 | Git probes | 8 MiB per probe, 64 MiB aggregate stdout/stderr, safe fixed errors |
 | Excludes | 1 MiB old/result bytes, checked before effects |
 | Attempt | 120-second session ceiling bounded by the earlier parent deadline; no new allowance for each validation |

@@ -71,7 +71,7 @@ func cliFixture(t *testing.T) (string, string, string) {
 }
 
 func TestHelpAndInvalidArguments(t *testing.T) {
-	for _, args := range [][]string{nil, {"help"}, {"--help"}} {
+	for _, args := range [][]string{{"help"}, {"--help"}, {"-h"}} {
 		if out := invoke(t, 0, args...); !strings.Contains(out, "Yggdrasil") {
 			t.Fatal("missing help")
 		}

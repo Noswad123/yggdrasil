@@ -1,5 +1,7 @@
 # Architecture and interfaces
 
+- [Native Git UI integration](git-ui.md): pinned lazygit-derived frontend, root-owned
+  Engine adapter, identity-checked switch, reviewed lifecycle and embedded host policy.
 - [Standalone worktree UI](worktree-ui.md): pure interaction model, terminal driver,
   native saved-plan client, explicit create/remove and attachment/observe Recovery
   review, local Settings, independent outcome evidence and joined shutdown; no host provider.
@@ -77,7 +79,7 @@
   remove mode, durable settled-create witness and permanent joined origin proof.
 
 Current checkpoint: `reviewed_public_workflow`. Host execution is retired; native
-apply availability is distinct from platform qualification. Current host-cleanup
+apply availability is distinct from platform qualification. Historical pre-handoff host-cleanup
 six-package full-check/race gates and Darwin arm64 CLI/core/UI/store compile-only
 checks passed in the main owner's run; see the [validation status](../index.md#current-host-cleanup-validation)
 for the remaining native macOS, minimum-Go, human/installed and full-ticket nonclaims.

@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"math"
 	"os"
 	"reflect"
@@ -77,11 +78,21 @@ func leftoverParentMatches(child, parent Receipt) bool {
 }
 
 func validateLeftoverRecoveryRelations(reg RegistryState, records []Receipt) error {
+	return validateLeftoverRecoveryRelationsContext(context.Background(), reg, records)
+}
+
+func validateLeftoverRecoveryRelationsContext(ctx context.Context, reg RegistryState, records []Receipt) error {
 	byID := make(map[string]Receipt, len(records))
 	for _, r := range records {
 		byID[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, parent := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if parent.LeftoverRecovery == nil {
 			continue
 		}
@@ -93,6 +104,9 @@ func validateLeftoverRecoveryRelations(reg RegistryState, records []Receipt) err
 		}
 		found := false
 		for _, entry := range reg.Entries {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if removalEntryMatches(child, parent, reg, entry) && entry.Retired {
 				found = true
 			}

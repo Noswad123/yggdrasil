@@ -3,6 +3,30 @@
 
 Shared private files and folders with local history for Git worktrees.
 
+## Experimental native Git UI
+
+In the combined development source, **`ygg` opens the Git UI for the current directory**
+(or use `ygg -C /path/to/repo`). `ygg git ui` remains an explicit equivalent;
+`ygg help` and `ygg --help` show command help. The UI uses the pinned lazygit v0.68.0 TUI
+with native Yggdrasil worktree listing, identity-checked switching, selected-checkout
+details/private-path status, reviewed create/remove/Initialize/Attach/single-file Track,
+and placement/label Settings from the Worktrees panel. Uppercase `I` adds read-only
+inspection of a known durable operation UUID for the current repository/source,
+not the selected target; lowercase `i` still opens Initialize. Historical read
+success is not operation success or current checkout/runtime health.
+New/existing local branches and protected
+registered-target removal are supported; raw/ref-menu mutations and detachment
+remain unavailable. Ordinary Git panels remain available.
+The existing CLI and `ygg worktree ui` remain separate supported entry points.
+
+This remains a development preview, not a full feature-parity or cross-platform
+release claim. Building does not install it. The `I` inspection increment is included
+in the merged source; this merge does not establish installation or qualify this control.
+See the [preview guide](docs/guides/git-ui.md), [integration architecture](docs/architecture/git-ui.md),
+and [upstream maintenance](docs/operations/lazygit-source.md). No teaching features
+or Kitsune resource API are introduced. Historical checkpoint statements below refer
+to the earlier worktree-only source; the combined main binary requires Go 1.27+.
+
 ## Overview
 
 **Status: initial Go CLI implemented.** Yggdrasil imports explicitly selected,
@@ -25,6 +49,10 @@ requires manual snapshots (imports and restores also create checkpoints).
 to create the exact reviewed missing private operation-storage chain, the reviewed
 worktree and a verified retained payload. Preview/readiness only plan storage, never
 create it or repair permissions; creation requires a fresh v2 preview, not edited v1 JSON.
+Configured Git LFS is no longer a blanket Start/readiness blocker (main's `b27a548`
+baseline): configured drivers require whole-checkout inactive-processing proof;
+active filter/encoding attributes and unsupported contexts still refuse. See the
+[readiness boundaries](docs/guides/handoff-readiness.md#configured-drivers-are-not-necessarily-active).
 The Mac operation root stores bytes/evidence, not a worktree or Linux destination. No SSH transfer,
 source apply or installation; native Mac Start runtime qualification remains open.
 The separate [Git-free helper](docs/architecture/handoff-receive.md) verifies streams
@@ -86,7 +114,7 @@ See the [lifecycle contract and examples](docs/architecture/worktree-checkpoint.
 and [documentation index](docs/index.md). Existing private-file commands retain
 their apply-by-default behavior. ARC-0047 is not declared complete; native macOS,
 the historical Go 1.23 target and installed acceptance are not qualified. This
-repository now requires Go 1.26+ to build; native capture qualification is separate.
+combined main binary now requires Go 1.27+ to build; native capture qualification is separate.
 
 An initial **standalone terminal UI** is available with
 `ygg -C /path/to/source worktree ui` (optional global `--data-root` and
@@ -136,7 +164,7 @@ Earlier UI/Recovery race, Darwin compile-only and Linux PTY evidence is historic
 not qualification of Settings. Observation recording success is not execution
 recovery; unknown receipt phases remain visible. No additional dependencies,
 installation, native macOS, minimum Go 1.23 or full-ticket qualification is claimed.
-Current host-cleanup gates passed in the main owner's run: full six-package
+Historical pre-handoff host-cleanup gates passed in the main owner's run: full six-package
 `make check`, full six-package instrumented race checks and Darwin arm64 CLI/core/UI/
 store test-binary cross-compilation (compile-only). These do not qualify native
 macOS, minimum Go 1.23, human/installed acceptance or full ARC-0047/0048 completion.
@@ -149,9 +177,14 @@ runtime selection remain application-owned. Yggdrasil does not start services.
 ## Requirements and installation
 
 - macOS or Linux; Windows is not supported.
-- Go 1.26+ to build from source; a prebuilt binary does not require Go installed.
-- Git 2.31+ on `PATH` (discovery uses `--path-format=absolute`).
+- Go 1.27+ to build the combined main binary; a prebuilt binary does not require Go installed.
+- Git 2.31+ on `PATH` for the existing CLI; the experimental Git UI requires 2.32+.
+  Handoff Start/readiness additionally requires `check-attr --source` support;
+  the core Git minimum alone does not establish that capability.
 - Make for the build/install targets below.
+
+`make check` also uses Just for the carried upstream unit suite and Python 3 for
+source/patch maintenance. See the [validation runbook](docs/operations/lazygit-source.md#validation).
 
 From the Yggdrasil source directory:
 
@@ -174,6 +207,16 @@ installed one. Alternatively, install into the same scoped dev bundle with:
 ```sh
 GOBIN="$HOME/.local/libexec/arcana-dev/yggdrasil/bin" go install ./cmd/ygg
 ```
+
+Optional handoff helpers are separate Linux artifacts, built using the selected
+local Go toolchain (`GOTOOLCHAIN=local`), not an independently qualified Go 1.26
+compatibility promise. `make build-all` builds the main binary and both helpers;
+`make build-helpers HELPER_GOARCH=arm64` selects Linux arm64 (default: amd64), and
+`make helper-digests` rebuilds/hashes the same selected artifacts. Only explicit
+`make install-helpers HELPER_INSTALL_DIR=/absolute/path` copies helpers locally;
+plain `make` installs only the main CLI. See the [helper build/install procedure](docs/operations/handoff-build.md)
+for output selection, provenance and no-SSH/no-activation boundaries; its Go 1.26
+baseline describes the pre-native-Git-UI handoff source, not this combined binary.
 
 An explicit standalone `INSTALL_DIR` or `GOBIN` outside this bundle bypasses
 Arcana source selection. Building and displaying help do not require source Git metadata.

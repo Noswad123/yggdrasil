@@ -14,12 +14,16 @@ import (
 	"yggdrasil/internal/worktree"
 )
 
-const usage = `Yggdrasil — shared private files with local history
+const usage = `Yggdrasil — Git UI and shared private files with local history
 
 Usage:
-  ygg [-C directory] [--data-root directory] <command> [options]
+  ygg [-C directory] [--data-root directory] [--state-root directory] [command] [options]
+
+With no command, open the Git UI for the current directory (or -C directory).
+Interactive input and output terminals are required. Use ygg help for this help.
 
 Commands:
+  git ui                            Open the Git UI explicitly (same as bare ygg)
   init                              Initialize this repository's private store
   track [--dry-run] <path>           Import one repository-relative file or folder
   attach [--dry-run]                 Attach managed files and folders to this worktree
@@ -46,6 +50,9 @@ Background history is not implemented yet.
 
 func main() {
 	if handled, code := worktree.RunProcessAnchor(os.Args[1:]); handled {
+		os.Exit(code)
+	}
+	if handled, code := gitEditorWorker(); handled {
 		os.Exit(code)
 	}
 	os.Exit(runWithInput(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -83,7 +90,7 @@ func runWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	global := flags("ygg", stderr)
 	dir := global.String("C", ".", "source repository directory")
 	dataRoot := global.String("data-root", "", "external private storage root")
-	stateRoot := global.String("state-root", "", "explicit lifecycle metadata root (worktree only)")
+	stateRoot := global.String("state-root", "", "explicit lifecycle metadata root (Git UI and worktree commands)")
 	global.Usage = func() { fmt.Fprint(stderr, usage) }
 	if err := global.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -91,11 +98,17 @@ func runWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		}
 		return 2
 	}
-	if global.NArg() == 0 || global.Arg(0) == "help" {
+	if global.NArg() == 0 {
+		return runGit([]string{"ui"}, *dir, *dataRoot, *stateRoot, stdin, stdout, stderr)
+	}
+	if global.Arg(0) == "help" {
 		fmt.Fprint(stdout, usage)
 		return 0
 	}
 	command, commandArgs := global.Arg(0), global.Args()[1:]
+	if command == "git" {
+		return runGit(commandArgs, *dir, *dataRoot, *stateRoot, stdin, stdout, stderr)
+	}
 	if command == "hook-bridge" {
 		return runHookBridge(commandArgs, *dir, *dataRoot, stdout, stderr)
 	}
@@ -109,7 +122,7 @@ func runWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		return runHandoff(commandArgs, stdout, stderr)
 	}
 	if *stateRoot != "" {
-		return fail(errors.New("--state-root is only supported by worktree commands"))
+		return fail(errors.New("--state-root is only supported by the Git UI and worktree commands"))
 	}
 	if command == "hooks" {
 		return runHooks(commandArgs, *dir, *dataRoot, stdout, stderr)

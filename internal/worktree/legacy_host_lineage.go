@@ -1,5 +1,7 @@
 package worktree
 
+import "context"
+
 func hostModeSupported(profile hostCapabilities, mode string) bool {
 	for _, supported := range profile.Modes {
 		if supported == mode {
@@ -16,6 +18,13 @@ func hostedSettledFailure(r Receipt) bool {
 // Readiness from a retry never edits the create's failed attachment facts. Every
 // retained attachment attempt must be known safe, not merely the selected one.
 func hostedParentReadyWithRetry(parent Receipt, p hostedOpenParams, records []Receipt) bool {
+	return hostedParentReadyWithRetryContext(context.Background(), parent, p, records)
+}
+
+func hostedParentReadyWithRetryContext(ctx context.Context, parent Receipt, p hostedOpenParams, records []Receipt) bool {
+	if ctx.Err() != nil {
+		return false
+	}
 	if p.ParentKind == registerExistingAction {
 		return p.ReadyRetryOperationID == "" && p.CreateOrigin == nil && existingRegistrationReady(parent)
 	}
@@ -30,6 +39,9 @@ func hostedParentReadyWithRetry(parent Receipt, p hostedOpenParams, records []Re
 	}
 	found := false
 	for _, r := range records {
+		if ctx.Err() != nil {
+			return false
+		}
 		if r.Intent.Action != attachmentRetryAction {
 			continue
 		}
@@ -106,8 +118,15 @@ func validateHostedLineage(r Receipt, p hostedOpenParams, records map[string]Rec
 // Decode each bounded intent once. Combined source/retry ancestry is acyclic;
 // old receipts cannot mutually manufacture provenance, even across link kinds.
 func validateHostedAncestry(records []Receipt) error {
+	return validateHostedAncestryContext(context.Background(), records)
+}
+
+func validateHostedAncestryContext(ctx context.Context, records []Receipt) error {
 	params := make(map[string]hostedOpenParams)
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Intent.Action != hostedOpenAction {
 			continue
 		}
@@ -120,6 +139,9 @@ func validateHostedAncestry(records []Receipt) error {
 	state := make(map[string]uint8, len(params))
 	var visit func(string) bool
 	visit = func(id string) bool {
+		if ctx.Err() != nil {
+			return false
+		}
 		if state[id] == 1 {
 			return false
 		}
@@ -140,7 +162,13 @@ func validateHostedAncestry(records []Receipt) error {
 		return true
 	}
 	for id := range params {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !visit(id) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return ErrStateBlocked
 		}
 	}

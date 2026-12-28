@@ -8,7 +8,10 @@ HELPER_INSTALL_DIR ?=
 RECEIVE_HELPER = ygg-handoff-helper
 COLLECT_HELPER = ygg-handoff-collect-helper
 
-.PHONY: all build build-all build-helpers helper-digests install install-helpers check test fmt clean clean-helpers
+LAZYGIT_ARCHIVE ?= $(shell go env GOMODCACHE)/cache/download/github.com/jesseduffield/lazygit/@v/v0.68.0.zip
+VENDOR_SCRATCH_ROOT ?= $(if $(TMPDIR),$(TMPDIR),$(HOME)/.cache/agent-test-runs)
+
+.PHONY: all build build-all build-helpers helper-digests install install-helpers check check-git-ui check-vendor record-vendor-patch test fmt clean clean-helpers
 
 all: install
 
@@ -45,8 +48,21 @@ install-helpers: build-helpers
 	install -m 0755 "$(HELPER_BIN_DIR)/$(RECEIVE_HELPER)" "$(HELPER_INSTALL_DIR)/$(RECEIVE_HELPER)"
 	install -m 0755 "$(HELPER_BIN_DIR)/$(COLLECT_HELPER)" "$(HELPER_INSTALL_DIR)/$(COLLECT_HELPER)"
 
-check:
+check: check-vendor
 	go test ./...
+	$(MAKE) check-git-ui
+	python3 -B -m unittest discover -s scripts -p 'test_*.py'
+
+check-git-ui:
+	just --justfile third_party/lazygit/justfile unit-test
+
+check-vendor:
+	GOTOOLCHAIN=local go mod download github.com/jesseduffield/lazygit@v0.68.0
+	python3 -B scripts/vendor_lazygit.py check --archive "$(LAZYGIT_ARCHIVE)" --scratch-root "$(VENDOR_SCRATCH_ROOT)"
+
+record-vendor-patch:
+	python3 -B scripts/vendor_lazygit.py record-patch --archive "$(LAZYGIT_ARCHIVE)" --scratch-root "$(VENDOR_SCRATCH_ROOT)"
+	$(MAKE) check-vendor
 
 test: check
 

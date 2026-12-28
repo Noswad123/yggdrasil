@@ -1,10 +1,22 @@
 # Yggdrasil documentation
 
+Task-oriented guides, interface contracts and maintenance procedures for the combined
+development source; source availability is not installation or native acceptance.
+
 - [Guides](guides/index.md): task-oriented usage, including explicit
   [handoff profiles and machine selection](guides/handoff-profiles.md).
 - [Handoff send](guides/handoff-send.md): offline intent, explicitly approved SSH
   metadata review and a qualification-blocked attempt after successful local Start;
   not an actual source transfer or native-qualified end-to-end workflow.
+- [Git UI preview](guides/git-ui.md): launch the development lazygit-derived UI;
+  native listing/switching, selected details/private-path status and reviewed
+  create/remove/Initialize/Attach/single-file Track, placement/label Settings,
+  and read-only known-operation UUID inspection, without existing config import.
+- [Native Git UI architecture](architecture/git-ui.md): typed backend, source/selection
+  guards, bounded metadata-only details, one-shot review/Apply ownership, isolated
+  configuration, historical inspection fences and raw mutation denial.
+- [Upstream maintenance and validation](operations/lazygit-source.md): pinned module
+  provenance, patch replay and explicit root/nested-module checks.
 - [Architecture and interfaces](architecture/index.md): current contracts and boundaries.
 - [Standalone worktree UI](architecture/worktree-ui.md): compact human-first browser,
   Catppuccin Mocha, Vim-like Normal/Insert controls, explicit create/remove and
@@ -53,6 +65,14 @@
   feature acceptance; public Send and Apply remain blocked.
 - [Third-party notices](../THIRD_PARTY_NOTICES.md): attribution for the pinned Go modules.
 
+The combined main binary requires Go 1.27+. Handoff helpers build using the selected
+local toolchain; their availability does not establish independent Go 1.26 compatibility.
+The checkpoint evidence and
+minimum-Go-1.23 statements below describe the earlier worktree-only source, not
+this branch's minimum or qualification. Exact slice validation lives in ARC-0087
+and its ARC-0083/0084/0085 implementation tickets; ARC-0085 owns native create/remove
+evidence, and ARC-0086 records the bounded combined Linux qualification.
+
 The root [README](../README.md) documents private-file sharing and installation.
 The existing hook guide retains its current path; this change does not reorganize it.
 
@@ -68,8 +88,9 @@ cleanup evidence; this documentation is not another ledger or a full-ticket
 completion claim.
 Native macOS, minimum Go 1.23 and installed acceptance remain unqualified.
 The Go 1.23 reference records the earlier ARC-0047 target, not the repository's
-current build requirement: the approved handoff portability work now requires Go
-1.26+. No older qualification evidence is promoted to that new baseline.
+current build requirement: the handoff portability baseline was Go 1.26+ before
+native Git UI integration raised the combined main binary requirement to Go 1.27+.
+No older qualification evidence is promoted to that new baseline.
 Initialized-store adoption, witness-less/uncertain or de-registered orphan cleanup,
 and stale-owner recovery remain conservative unsupported classes. Host execution is
 retired, not an integration awaiting a producer. Earlier checkpoint evidence on
@@ -94,7 +115,7 @@ UI/CLI race checks and owned Linux PTY browser checks passed (Ctrl+Q exit 0, Ctr
 and SIGTERM exit 130, terminal attributes restored, no storage writes). CLI/UI/domain/
 store test binaries cross-compiled for Darwin arm64. That earlier broader
 all-package race attempt exceeded its outer command envelope and remains an
-incomplete historical run, distinct from the current passing six-package race
+incomplete historical run, distinct from the later passing six-package race
 gate below. Native
 macOS, minimum Go 1.23 and full ARC-0048 completion are not
 claimed by that evidence.
@@ -142,16 +163,17 @@ User playground state is outside this documentation work and was untouched.
 
 ## Current host-cleanup validation
 
-This section records the main owner's pre-handoff host-cleanup checkpoint. Those
+This section records the main owner's historical pre-handoff host-cleanup checkpoint. Those
 gates **passed** after the independent-review fixes; the original documentation
 pass did not rerun them. They are not full-repository totals for the merged handoff
-tree; see its [integration validation](changelog/2026-12-23-handoff-implementation.md#merged-main-integration-validation).
+tree or this native Git UI merge; see the earlier handoff
+[integration validation](changelog/2026-12-23-handoff-implementation.md#merged-main-integration-validation).
 
 - Full `make check`: all six packages passed, with readonly module mode,
   parallelism 2, verbose tests, a 20-minute test timeout and the actual
   `YGG_TEST_BINARY` enabled.
 - Full instrumented race checks: all six packages passed with
-  `GORACE=atexit_sleep_ms=0`. This is the completed current gate, not the earlier
+  `GORACE=atexit_sleep_ms=0`. This was the completed checkpoint gate, not the earlier
   incomplete race attempt described above.
 - Darwin arm64 CLI/core/UI/store `test -c` cross-compilation passed in the same
   owned run; this is compile-only, not native macOS execution.

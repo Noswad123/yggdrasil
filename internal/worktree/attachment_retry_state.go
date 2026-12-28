@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"path/filepath"
@@ -164,15 +165,28 @@ func attachmentRetryParentEligible(parent Receipt) bool {
 }
 
 func validateAttachmentRetryRelations(reg RegistryState, records []Receipt) error {
+	return validateAttachmentRetryRelationsContext(context.Background(), reg, records)
+}
+
+func validateAttachmentRetryRelationsContext(ctx context.Context, reg RegistryState, records []Receipt) error {
 	parents := make(map[string]Receipt, len(records))
 	entries := make(map[string]CheckoutRegistration, len(reg.Entries))
 	for _, r := range records {
 		parents[r.OperationID] = r
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, entry := range reg.Entries {
 		entries[entry.ID] = entry
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	for _, r := range records {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if r.Intent.Action != attachmentRetryAction {
 			continue
 		}

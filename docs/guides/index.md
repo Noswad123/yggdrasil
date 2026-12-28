@@ -3,6 +3,9 @@
 Task-oriented guidance for the currently scoped interfaces; examples are not
 installation, native qualification or permission to operate on real sources.
 
+- [Git UI preview](git-ui.md): build and use the experimental native Git frontend,
+  including known-operation UUID inspection, without importing existing lazygit settings;
+  building alone does not change installed applications.
 - [Handoff profiles](handoff-profiles.md): explicit profile files, exact machine
   selection, read-only preview and separately reviewed local execution.
 - [Local handoff readiness](handoff-readiness.md): separate read-only saved-preview
