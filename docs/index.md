@@ -4,11 +4,11 @@
 
 - [Git UI preview](guides/git-ui.md): launch the development lazygit-derived UI;
   native listing/switching, selected details/private-path status and reviewed
-  create/remove/Initialize/Attach/single-file Track and placement/label Settings,
-  without existing config import.
+  create/remove/Initialize/Attach/single-file Track, placement/label Settings,
+  and read-only known-operation UUID inspection, without existing config import.
 - [Native Git UI architecture](architecture/git-ui.md): typed backend, source/selection
   guards, bounded metadata-only details, one-shot review/Apply ownership, isolated
-  configuration and raw mutation denial.
+  configuration, historical inspection fences and raw mutation denial.
 - [Upstream maintenance and validation](operations/lazygit-source.md): pinned module
   provenance, patch replay and explicit root/nested-module checks.
 - [Architecture and interfaces](architecture/index.md): current contracts and boundaries.

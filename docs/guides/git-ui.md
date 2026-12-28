@@ -8,8 +8,12 @@ preview connects native worktree listing/switching, selected-worktree details wi
 read-only private-path status, reviewed create/remove, and reviewed attachment of
 already-configured private paths, reviewed single-file Track, and explicit private-
 store initialization, plus native Settings for future-create placement and exact-checkout
-labels. Directory import, content editing and recovery controls remain separate.
+labels and read-only inspection of a known durable operation UUID. Directory import,
+content editing and recovery controls remain separate.
 Existing commands remain available.
+
+The new inspection increment is uncommitted and not installed; earlier acceptance
+evidence is not acceptance of the new `I` control.
 
 ## Build without installing
 
@@ -68,6 +72,43 @@ select and Enter to switch the application's active checkout. The current checko
 is shown first, so row order can change after switching. `[` returns to Files.
 Normal lazygit panels and ordinary actions, such as Space to stage/unstage, remain
 available. **This is not a globally read-only Git app.**
+
+## Inspect a known operation
+
+In Worktrees, press uppercase **`I`** (configurable as `keybinding.worktrees.inspect`).
+Lowercase **`i`** remains Initialize. Inspection uses the **current source checkout
+and repository**, not the highlighted target. Enter the original durable operation
+UUID literally, then press Enter to read it: a complete lowercase canonical UUID,
+version 1–8 with RFC variant (`8`, `9`, `a` or `b`). There is no trimming,
+lowercasing, quote removal or prefix matching.
+
+Native create/remove UUIDs and supported legacy durable IDs are inspectable;
+`initialize-...`, `track-...`, `attach-...` and `settings-...` session-local review
+keys are not. This is a known-ID lookup, not a history browser.
+
+The historical popup has **Back only**. Scroll with Ctrl+d/u and `gg`/`G`;
+Enter/Esc/Back closes it. It shows the inspection response separately from stored
+status, revision, pending phase, recorded phases and errors, target path/branch/base,
+and optional checkout ID/reference. The recorded original source may differ from
+the lookup source or no longer exist. Joined legacy presentation evidence, when
+available, is shown separately. **Response `succeeded` means the read succeeded,
+not that the recorded operation succeeded.** This is history, not current filesystem
+or runtime health; a missing receipt does not prove no external effects.
+
+Use the original data/state roots, subject to the existing
+[Core inspection qualification](../architecture/worktree-ownership.md#capacity-and-inspection).
+The UI additionally requires registry-qualified current-source inventory, which can
+block otherwise readable history. Some legacy cross-source/missing-original-source
+lookups work; other guarded cases refuse. Busy locks remain untouched. Do not bypass
+refusal by initializing, repairing or removing metadata/locks.
+
+Reads have a 10-second context and cancellable, joined workers; obsolete source,
+repository or dialog results are discarded. Inspection admits no mutation, retains
+no Session outcome and changes no mutation-derived exit status. A full 32-result
+mutation capacity does not itself prevent reading when no Apply is active. There
+is no Save/Apply, retry, reconcile, repair, lock removal or automatic resume here.
+Inspection itself is nonmutating; UI startup can still create UI configuration/state.
+See the [inspection boundary](../architecture/git-ui.md#known-operation-inspection).
 
 ## Native Settings
 
@@ -339,8 +380,9 @@ and retain all admitted results, up to 32 total per session. Earlier partial/unk
 failed results remain reported even after a later success. At capacity, new admission
 refuses; retain the printed results before starting another session. Preview refusals
 are not admitted mutations. `unknown` is not success or no-effects. Durable
-create/remove operations can use the existing operation-inspection CLI with the
-same source/data/state roots; Settings/Initialize/Attach/Track references are session-local, not inspectable
+create/remove operations can use Worktrees `I` or the existing operation-inspection
+CLI with the qualified source and original data/state roots;
+Settings/Initialize/Attach/Track references are session-local, not inspectable
 operation IDs. Never retry automatically. Native recovery controls remain separate.
 
 ## Configuration and effects

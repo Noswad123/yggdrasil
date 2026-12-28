@@ -1013,6 +1013,25 @@ type TranslationSet struct {
 	NativeTrackSourceMoved                   string
 	NativeTrackSourceLink                    string
 	NativeTrackConfig                        string
+	NativeInspectTitle                       string
+	NativeInspectPrompt                      string
+	NativeInspectInvalidID                   string
+	NativeInspectUnavailable                 string
+	NativeInspectBusy                        string
+	NativeInspectNotice                      string
+	NativeInspectLookup                      string
+	NativeInspectLoading                     string
+	NativeInspectResponse                    string
+	NativeInspectRecorded                    string
+	NativeInspectStatus                      string
+	NativeInspectRevision                    string
+	NativeInspectPending                     string
+	NativeInspectGit                         string
+	NativeInspectError                       string
+	NativeInspectCheckoutID                  string
+	NativeInspectCheckoutRef                 string
+	NativeInspectReceipt                     string
+	NativeInspectPresentation                string
 	NativeInitialize                         string
 	NativeInitializing                       string
 	NativeInitializeUnavailable              string
@@ -2478,6 +2497,25 @@ func EnglishTranslationSet() *TranslationSet {
 		NativeTrackSourceMoved:                   "Original source moved phase",
 		NativeTrackSourceLink:                    "Shared source link phase",
 		NativeTrackConfig:                        "Mapping configuration phase",
+		NativeInspectTitle:                       "Historical operation inspection/read-only",
+		NativeInspectPrompt:                      "Operation UUID (literal lowercase canonical UUID; Enter reads only)",
+		NativeInspectInvalidID:                   "Enter exactly one lowercase canonical operation UUID (version 1-8, RFC variant). Whitespace, quotes, prefixes, and session review keys are not accepted.",
+		NativeInspectUnavailable:                 "Historical inspection unavailable; no conclusion about operation effects can be drawn",
+		NativeInspectBusy:                        "Historical inspection blocked by foreground work; try again explicitly when it finishes",
+		NativeInspectNotice:                      "HISTORICAL ONLY: recorded evidence is not current checkout or runtime health, nor retry, resume, reconcile, repair, or lock-removal authority. An absent receipt, busy response, or failed read does NOT imply no effects. This read changes nothing. Enter/Esc/Back closes.",
+		NativeInspectLookup:                      "Current lookup source",
+		NativeInspectLoading:                     "Reading historical evidence (read-only; Back cancels this read)",
+		NativeInspectResponse:                    "Inspection response status (NOT recorded operation outcome)",
+		NativeInspectRecorded:                    "Original recorded source",
+		NativeInspectStatus:                      "Stored operation status (historical)",
+		NativeInspectRevision:                    "Stored receipt revision",
+		NativeInspectPending:                     "Stored pending phase",
+		NativeInspectGit:                         "Recorded Git state",
+		NativeInspectError:                       "Error code",
+		NativeInspectCheckoutID:                  "Recorded checkout ID",
+		NativeInspectCheckoutRef:                 "Recorded checkout reference",
+		NativeInspectReceipt:                     "Historical operation receipt",
+		NativeInspectPresentation:                "Joined historical presentation receipt (separate evidence)",
 		NativeInitialize:                         "Initialize private store (repository-wide)",
 		NativeInitializing:                       "Initializing the reviewed private store",
 		NativeInitializeUnavailable:              "Initialization requires an available checkout, physical source inventory reference, and explicit native initializer capability",

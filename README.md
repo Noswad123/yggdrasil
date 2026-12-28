@@ -10,14 +10,18 @@ In this development branch, **`ygg` opens the Git UI for the current directory**
 `ygg help` and `ygg --help` show command help. The UI uses the pinned lazygit v0.68.0 TUI
 with native Yggdrasil worktree listing, identity-checked switching, selected-checkout
 details/private-path status, reviewed create/remove/Initialize/Attach/single-file Track,
-and placement/label Settings from the Worktrees panel.
+and placement/label Settings from the Worktrees panel. Uppercase `I` adds read-only
+inspection of a known durable operation UUID for the current repository/source,
+not the selected target; lowercase `i` still opens Initialize. Historical read
+success is not operation success or current checkout/runtime health.
 New/existing local branches and protected
 registered-target removal are supported; raw/ref-menu mutations and detachment
 remain unavailable. Ordinary Git panels remain available.
 The existing CLI and `ygg worktree ui` remain separate supported entry points.
 
 This remains a development preview, not a full feature-parity or cross-platform
-release claim. Building does not install it.
+release claim. Building does not install it. The new `I` increment is uncommitted
+and not installed; earlier acceptance evidence does not qualify this control.
 See the [preview guide](docs/guides/git-ui.md), [integration architecture](docs/architecture/git-ui.md),
 and [upstream maintenance](docs/operations/lazygit-source.md). No teaching features
 or Kitsune resource API are introduced. Historical checkpoint statements below refer

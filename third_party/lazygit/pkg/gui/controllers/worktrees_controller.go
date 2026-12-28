@@ -112,6 +112,13 @@ func (self *WorktreesController) GetKeybindings(opts types.KeybindingsOpts) []*t
 			Tooltip:         self.c.Tr.NativeInitializeLimits,
 			DisplayOnScreen: true,
 		})
+		bindings = append(bindings, &types.Binding{
+			Keys:              opts.GetKeys(opts.Config.Worktrees.Inspect),
+			Handler:           self.c.Helpers().Worktree.NativeInspectOperation,
+			GetDisabledReason: self.c.Helpers().Worktree.NativeInspectReason,
+			Description:       self.c.Tr.NativeInspectTitle,
+			DisplayOnScreen:   true,
+		})
 	}
 	return bindings
 }

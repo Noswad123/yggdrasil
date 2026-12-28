@@ -99,6 +99,82 @@ Registry receipt enumeration/validation has cooperative context-aware variants s
 details stop scheduling further bounded reads after cancellation. Existing helper
 APIs retain compatibility wrappers; no registry format or lifecycle authority changes.
 
+## Known-operation inspection
+
+### Overview
+
+Embedded Worktrees uppercase `I` is a repository/current-source-scoped historical
+read, independent of the selected target. `keybinding.worktrees.inspect` is
+configurable; lowercase `i` still initializes private sharing. This increment is
+uncommitted and not installed; earlier acceptance does not qualify the new control.
+
+### API / Interfaces
+
+Optional `worktreebackend.OperationInspector.InspectOperation(ctx, Source, string)`
+returns an allowlisted `Inspection` DTO. The root adapter calls `Engine.Handle`
+with existing action `operation.inspect`, without mutation fields. No new public
+JSON action or Core mutation is introduced. `Source` binds source path, repository,
+common Git directory and physical current-source reference, not a selected target.
+
+`Inspection.Disposition` describes the read response, **not operation success**.
+Each `InspectedReceipt` carries the recorded original source plus stored operation/
+action, status, revision, pending phase, Git/attachment/setup/presentation phases,
+error code, target path/branch/base and optional checkout ID/reference. Joined legacy
+presentation receipts remain separate evidence. Raw plans, consent, proofs and
+private bytes never cross this display boundary; diagnostics are allowlisted and
+external text is escaped. Malformed, future-schema or contradictory typed replies
+refuse rather than being downgraded to apparently valid history.
+
+### Data Flow
+
+1. Capture current-source identity, repository/UI context and Session generation.
+   Accept only a literal complete lowercase canonical UUID, version 1–8 and RFC
+   variant. Do not trim, lowercase, unquote or accept prefixes/session review keys.
+2. Within one 10-second read context, check capability and qualified source
+   inventory, request existing Engine inspection, validate correlation/schema/join
+   evidence, then requalify current-source inventory and admission generation.
+3. A cancellable, joinable worker returns detached display facts. Publication checks
+   request/draft ownership, physical current source, repository/context, Session
+   generation and exact loading-dialog ownership again, including queued menu
+   creation. Stale completions never paint over another dialog or repository.
+4. Display a scrollable historical popup with only Back: Ctrl+d/u and `gg`/`G`
+   scroll; Enter/Esc/Back closes. Reset/shutdown cancel and join readers. Inspection
+   does not enter Session admission, consume its 32 outcomes, change admission
+   generation or alter mutation-derived exit status. Full mutation capacity alone
+   does not block a read when no Apply is active; active Apply/busy UI refuses.
+
+### Edge Cases
+
+Response `succeeded` can contain prepared, failed or uncertain recorded work. History
+is not current filesystem/runtime health, live worker proof or evidence of no
+external effects when a receipt is absent. The recorded original source may differ
+from the lookup source; the original source or target may have been removed.
+
+Existing [Core inspection qualification](worktree-ownership.md#capacity-and-inspection)
+and execution-root guards remain authoritative. The UI's additional registry-qualified
+source inventory can block otherwise readable history. Some legacy cross-source and
+missing-original-source cases are supported; guarded cases still refuse, without
+bypass. Busy locks are never removed. Native create/remove and supported legacy
+durable IDs are inputs; Initialize/Track/Attach/Settings keys are session-local and
+not UUID-inspectable.
+
+There is no Save/Apply, retry, reconcile, repair, lock removal, auto-resume or history
+browser. Inspection itself is nonmutating, not a global promise of no UI writes:
+[startup namespaces](#configuration-and-embedded-policy) can create UI config/state.
+
+### Example usage
+
+See [Inspect a known operation](../guides/git-ui.md#inspect-a-known-operation): open
+Worktrees `I`, enter an existing durable UUID literally, read the stored evidence,
+then close with Back. No review approval or mutation follows.
+
+### Related files
+
+- [Root inspection adapter](../../internal/gitui/inspection.go) and
+  [current-source qualification](../../internal/gitui/settings.go).
+- [Core request dispatch](../../internal/worktree/preview.go) and
+  [receipt observation](../../internal/worktree/receipts.go).
+
 ## Mutation boundary
 
 Non-nil immutable embedding services select host policy. Raw worktree New,

@@ -484,6 +484,8 @@ type KeybindingConfig struct {
 
 // damn looks like we have some inconsistencies here with -alt and -alt1
 type KeybindingWorktreesConfig struct {
+	// Inspect historical evidence for one literal operation UUID, read-only and repository-wide. Only used in the embedded Yggdrasil Worktrees panel; never grants retry or repair authority.
+	Inspect Keybinding `yaml:"inspect"`
 	// Review attachment of configured private paths to the selected checkout. Only used in the embedded Yggdrasil Worktrees panel; standalone lazygit bindings are unchanged.
 	Attach Keybinding `yaml:"attach"`
 	// Review importing one existing regular file into an already initialized private store. Only used in the embedded Yggdrasil Worktrees panel; standalone lazygit bindings are unchanged.
@@ -1035,7 +1037,7 @@ func GetDefaultConfigForPlatform(platform string) *UserConfig {
 		NotARepository:               "prompt",
 		PromptToReturnFromSubprocess: true,
 		Keybinding: KeybindingConfig{
-			Worktrees: KeybindingWorktreesConfig{Attach: Keybinding{"a"}, Track: Keybinding{"t"}, Initialize: Keybinding{"i"}, Settings: Keybinding{"S"}},
+			Worktrees: KeybindingWorktreesConfig{Inspect: Keybinding{"I"}, Attach: Keybinding{"a"}, Track: Keybinding{"t"}, Initialize: Keybinding{"i"}, Settings: Keybinding{"S"}},
 			Universal: KeybindingUniversalConfig{
 				Quit:                              Keybinding{"q"},
 				QuitAlt1:                          Keybinding{"<ctrl+c>"},

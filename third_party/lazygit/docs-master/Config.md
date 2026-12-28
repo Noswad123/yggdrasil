@@ -692,6 +692,11 @@ promptToReturnFromSubprocess: true
 # for the syntax.
 keybinding:
   worktrees:
+    # Inspect historical evidence for one literal operation UUID, read-only and
+    # repository-wide. Only used in the embedded Yggdrasil Worktrees panel; never
+    # grants retry or repair authority.
+    inspect: I
+
     # Review attachment of configured private paths to the selected checkout. Only
     # used in the embedded Yggdrasil Worktrees panel; standalone lazygit bindings
     # are unchanged.

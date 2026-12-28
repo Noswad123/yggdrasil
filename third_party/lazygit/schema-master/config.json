@@ -4012,6 +4012,21 @@
     },
     "KeybindingWorktreesConfig": {
       "properties": {
+        "inspect": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "description": "Inspect historical evidence for one literal operation UUID, read-only and repository-wide. Only used in the embedded Yggdrasil Worktrees panel; never grants retry or repair authority.",
+          "default": "I"
+        },
         "attach": {
           "oneOf": [
             {
